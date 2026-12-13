@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="home-page">
+  <h1>Seller auth test frontend</h1>
+  <p class="sub">Plain HTML, CSS and JavaScript rendered by Jinja. It talks to the Flask API at
+    <span class="mono" id="api-url"></span>.</p>
+  <div id="health" class="alert alert-info">Checking backend…</div>
+  <h2>Flows to try</h2>
+  <ol>
+    <li><a href="{{ url_for('register') }}">Sign up</a> → OTP is printed in the backend console → <a href="{{ url_for('verify_phone') }}">verify phone</a></li>
+    <li><a href="{{ url_for('login') }}">Log in</a> with email or phone</li>
+    <li><a href="{{ url_for('forgot_password') }}">Forgot password</a> → email OTP → <a href="{{ url_for('reset_password') }}">reset</a></li>
+    <li><a href="{{ url_for('plans') }}">Plans</a> → payment setup</li>
+    <li><a href="{{ url_for('dashboard') }}">Dashboard</a> (protected) with store setup and token refresh</li>
+    <li><a href="{{ url_for('products') }}">Products & Inventory</a> (protected; manage products and stock)</li>
+  </ol>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/pages/index.js') }}"></script>{% endblock %}

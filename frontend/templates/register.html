@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import field, store_type_select, store_details, alert, google_block %}
+{% block content %}
+<div class="card">
+  <h1>Create your seller account</h1>
+  <p class="sub">Step 1 of 3 · Account → Verify phone → Choose plan</p>
+  {{ alert() }}
+  <form id="register-form" novalidate>
+    {{ field("name", "Your name", autocomplete="name") }}
+    <div class="row">
+      {{ field("email", "Email", type="email", autocomplete="email") }}
+      {{ field("number", "Mobile number", type="tel", autocomplete="tel", placeholder="98765 43210", hint="10-digit Indian number, or +country code") }}
+    </div>
+    {{ field("password", "Password", type="password", autocomplete="new-password", hint="At least 8 characters with letters and numbers") }}
+    <div class="row">
+      {{ field("store_name", "Store name") }}
+      {{ store_type_select() }}
+    </div>
+    {{ store_details() }}
+
+    <div class="cf-turnstile" data-sitekey="{{ app_config.turnstileSiteKey }}"></div>
+    <button class="btn btn-block" type="submit">Create account</button>
+  </form>
+  {{ google_block("or sign up with Google") }}
+</div>
+<p class="center">Already have an account? <a href="{{ url_for('login') }}">Log in</a></p>
+{% endblock %}
+{% block scripts %}
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<script src="{{ url_for('static', filename='js/pages/register.js') }}"></script>
+{% endblock %}

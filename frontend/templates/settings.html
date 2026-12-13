@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="inventory-header">
+  <div>
+    <p class="eyebrow">ACCOUNT</p>
+    <h1>Settings</h1>
+    <p class="sub">Profile, WhatsApp, and courier connections for your seller account.</p>
+  </div>
+</header>
+
+<div id="settings-alert" class="alert" role="status" hidden></div>
+<p id="settings-loading" class="hint">Loading your settings…</p>
+
+<nav class="settings-hub" aria-label="Settings categories">
+  <button type="button" class="settings-hub-tile is-active" data-settings-section="profile" aria-pressed="true">
+    <span class="settings-hub-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+    </span>
+    <strong>Profile setup</strong>
+    <small>Edit seller &amp; store</small>
+  </button>
+  <button type="button" class="settings-hub-tile" data-settings-section="whatsapp" aria-pressed="false">
+    <span class="settings-hub-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-1.3 4.5 8.5 8.5 0 0 1-12 2.4L3 20l1.7-4.5A8.5 8.5 0 1 1 21 11.5z"/><path d="M8.5 10.5c.4 1.6 2 3.2 3.6 3.6M14.5 9.5c-.5-.8-1.4-1.3-2.4-1.3"/></svg>
+    </span>
+    <strong>WhatsApp</strong>
+    <small>Connect sellers</small>
+  </button>
+  <button type="button" class="settings-hub-tile" data-settings-section="courier" aria-pressed="false">
+    <span class="settings-hub-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="7" width="15" height="10" rx="1.5"/><path d="M16 10h4l3 3v4h-7V10z"/><circle cx="5.5" cy="18.5" r="1.5"/><circle cx="18.5" cy="18.5" r="1.5"/></svg>
+    </span>
+    <strong>Courier accounts</strong>
+    <small>DTDC &amp; India Post</small>
+  </button>
+</nav>
+
+<section class="settings-panel is-active" id="settings-panel-profile" data-settings-panel="profile" aria-labelledby="profile-setup-title">
+  <div class="section-heading">
+    <div>
+      <h2 id="profile-setup-title">Profile setup</h2>
+      <p class="hint">Tap an option to edit seller, store, login IDs, or password.</p>
+    </div>
+  </div>
+
+  <div class="settings-option-grid" role="tablist" aria-label="Profile editing options">
+    <button type="button" class="settings-option-tile is-active" data-profile-panel="seller" role="tab" aria-selected="true">
+      <span class="settings-option-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      </span>
+      <span class="settings-option-label">Seller</span>
+      <small>Name &amp; plan</small>
+    </button>
+    <button type="button" class="settings-option-tile" data-profile-panel="store" role="tab" aria-selected="false">
+      <span class="settings-option-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 4l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
+      </span>
+      <span class="settings-option-label">Store</span>
+      <small>Details &amp; zone</small>
+    </button>
+    <button type="button" class="settings-option-tile" data-profile-panel="contact" role="tab" aria-selected="false">
+      <span class="settings-option-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.8.3 1.6.6 2.3a2 2 0 0 1-.5 2.1L8.1 9.1a16 16 0 0 0 6 6l1.1-1.1a2 2 0 0 1 2.1-.5c.7.3 1.5.5 2.3.6A2 2 0 0 1 22 16.9z"/></svg>
+      </span>
+      <span class="settings-option-label">Login IDs</span>
+      <small>Email &amp; phone</small>
+    </button>
+    <button type="button" class="settings-option-tile" data-profile-panel="password" role="tab" aria-selected="false">
+      <span class="settings-option-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      </span>
+      <span class="settings-option-label">Password</span>
+      <small>Change login</small>
+    </button>
+  </div>
+
+  <div class="card settings-card settings-subpanel is-active" id="profile-panel-seller" data-profile-content="seller">
+    <div class="section-heading">
+      <div>
+        <h3>Seller profile</h3>
+        <p class="hint">Update the name shown across your seller account.</p>
+      </div>
+    </div>
+    <form id="seller-settings-form" class="settings-form" novalidate>
+      <div class="row">
+        <label class="field"><span>Seller name</span><input name="name" maxlength="100" required autocomplete="name"><small class="field-error" data-error-for="name"></small></label>
+        <label class="field"><span>Subscription</span><input id="seller-plan" readonly><small id="subscription-expiry" class="hint"></small></label>
+      </div>
+      <button class="btn" type="submit">Save seller profile</button>
+    </form>
+  </div>
+
+  <div class="card settings-card settings-subpanel" id="profile-panel-store" data-profile-content="store" hidden>
+    <div class="section-heading">
+      <div>
+        <h3>Store details</h3>
+        <p class="hint">Store name, contact, and the timezone used for Sales reports.</p>
+      </div>
+    </div>
+    <form id="store-settings-form" class="settings-form" novalidate>
+      <div class="row">
+        <label class="field"><span>Store name</span><input name="store_name" maxlength="150" required><small class="field-error" data-error-for="store_name"></small></label>
+        <label class="field"><span>Store type</span><select name="store_type_id" required><option value="">Select a store type</option></select><small class="field-error" data-error-for="store_type_id"></small></label>
+      </div>
+      <label class="field"><span>Store address</span><textarea name="address" rows="3" maxlength="2000" autocomplete="street-address"></textarea><small class="field-error" data-error-for="address"></small></label>
+      <div class="row">
+        <label class="field"><span>Owner / contact person</span><input name="owner_name" maxlength="100" autocomplete="name"><small class="field-error" data-error-for="owner_name"></small></label>
+        <label class="field"><span>Store contact phone</span><input name="contact_number" type="tel" autocomplete="tel"><small class="field-error" data-error-for="contact_number"></small></label>
+      </div>
+      <label class="field"><span>Reporting timezone</span><input name="timezone" maxlength="64" required placeholder="Asia/Kolkata" list="settings-timezones" autocomplete="off"><datalist id="settings-timezones"></datalist><small class="hint">Use an IANA timezone, e.g. Asia/Kolkata, Europe/London, or America/New_York.</small><small class="field-error" data-error-for="timezone"></small></label>
+      <button class="btn" type="submit">Save store settings</button>
+    </form>
+  </div>
+
+  <div class="card settings-card settings-subpanel" id="profile-panel-contact" data-profile-content="contact" hidden>
+    <div class="section-heading">
+      <div>
+        <h3>Login email &amp; phone</h3>
+        <p class="hint">These identify your account. Changing them needs a verification workflow.</p>
+      </div>
+    </div>
+    <div class="settings-form">
+      <div class="row">
+        <label class="field"><span>Email address</span><input id="seller-email" type="email" readonly><small id="email-verification-note" class="hint"></small></label>
+        <label class="field"><span>Login phone</span><input id="seller-phone" type="tel" readonly><small id="phone-verification-note" class="hint"></small></label>
+      </div>
+    </div>
+  </div>
+
+  <div class="card settings-card settings-subpanel" id="profile-panel-password" data-profile-content="password" hidden>
+    <div class="section-heading">
+      <div>
+        <h3>Change password</h3>
+        <p class="hint">At least 8 characters, including letters and numbers.</p>
+      </div>
+    </div>
+    <form id="password-settings-form" class="settings-form" novalidate>
+      <label class="field"><span>Current password</span><input name="current_password" type="password" autocomplete="current-password" required><small class="field-error" data-error-for="current_password"></small></label>
+      <div class="row">
+        <label class="field"><span>New password</span><input name="new_password" type="password" autocomplete="new-password" required><small class="field-error" data-error-for="new_password"></small></label>
+        <label class="field"><span>Confirm new password</span><input name="confirm_password" type="password" autocomplete="new-password" required><small class="field-error" data-error-for="confirm_password"></small></label>
+      </div>
+      <button class="btn" type="submit">Update password</button>
+    </form>
+  </div>
+</section>
+
+<section class="settings-panel" id="settings-panel-whatsapp" data-settings-panel="whatsapp" aria-labelledby="whatsapp-setup-title" hidden>
+  <div class="section-heading">
+    <div>
+      <h2 id="whatsapp-setup-title">WhatsApp account setup</h2>
+      <p class="hint">Connect your seller WhatsApp so customers and intake tools can reach your business number.</p>
+    </div>
+  </div>
+
+  <div class="card settings-card">
+    <div class="settings-connect-head">
+      <span class="settings-connect-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-1.3 4.5 8.5 8.5 0 0 1-12 2.4L3 20l1.7-4.5A8.5 8.5 0 1 1 21 11.5z"/><path d="M8.5 10.5c.4 1.6 2 3.2 3.6 3.6M14.5 9.5c-.5-.8-1.4-1.3-2.4-1.3"/></svg>
+      </span>
+      <div>
+        <h3>Seller WhatsApp</h3>
+        <p class="hint" id="whatsapp-setup-copy">Checking connection status…</p>
+      </div>
+      <span id="whatsapp-setup-badge" class="order-status-badge order-status-draft">Checking</span>
+    </div>
+    <dl id="whatsapp-setup-details" class="kv settings-kv"></dl>
+    <div class="courier-setup-actions">
+      <a class="btn btn-small" href="{{ url_for('whatsapp') }}">Open WhatsApp setup</a>
+      <button class="btn btn-small btn-ghost" id="whatsapp-refresh-status-btn" type="button">Refresh status</button>
+    </div>
+  </div>
+</section>
+
+<section class="settings-panel" id="courier-setup" data-settings-panel="courier" aria-labelledby="courier-setup-title" hidden>
+  <div class="section-heading">
+    <div>
+      <h2 id="courier-setup-title">Courier account setup</h2>
+      <p class="hint">Connect DTDC or India Post seller accounts for tariffs, booking, and shipping checks.</p>
+    </div>
+  </div>
+  <div id="courier-setup-list" class="courier-setup-list">
+    <p class="hint">Loading courier connection status…</p>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/pages/settings.js') }}"></script>{% endblock %}

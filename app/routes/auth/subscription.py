@@ -2,12 +2,14 @@ from flask import Blueprint, request, jsonify, make_response
 from flask_jwt_extended import (
     jwt_required, get_jwt_identity,
 )
-from models import  SubscriptionPlan, Subscription , Seller
-from extensions import db ,limiter
+from app.models import SubscriptionPlan, Subscription, Seller
+from app.extensions import db, limiter
 from email_validator import validate_email, EmailNotValidError
 from decimal import Decimal
 from datetime import datetime, timedelta, timezone
 import re 
+
+
 subscription_bp = Blueprint("subscription", __name__, url_prefix="/subscription")
 
 TRIAL_AMOUNT = Decimal("2.00")
@@ -55,7 +57,11 @@ def payment_setup():
         return jsonify(error="Verify your phone number first"), 403
  
     data = request.get_json(silent=True) or {}
-    plan = db.session.get(SubscriptionPlan, data.get("plan_id"))
+    try:
+        plan_id = int(data.get("plan_id"))
+    except (TypeError, ValueError):
+        plan_id = None
+    plan = db.session.get(SubscriptionPlan, plan_id) if plan_id else None
     email = normalize_email(data.get("email"))
     phone = normalize_phone(data.get("phone"))
  

@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="sales-page" id="sales-page">
+  <header class="order-header">
+    <div><p class="eyebrow">STORE MANAGEMENT</p><h1>Sales overview</h1>
+      <p class="sub">Your current sales summary and business activity.</p></div>
+    <div class="sales-header-actions">
+      <button class="btn btn-ghost" id="export-xlsx-btn" type="button">Export Excel</button>
+      <button class="btn btn-ghost" id="export-csv-btn" type="button">Export CSV</button>
+      <button class="btn" id="add-expense-btn" type="button">+ Add Expense</button>
+    </div>
+  </header>
+  <div id="sales-alert" class="alert" role="status" hidden></div>
+  <section id="sales-locked" class="orders-panel" hidden>
+    <h2>Sales &amp; Expenses</h2>
+    <p class="hint">Sales overview, expenses, profit estimates, and reports are available with an active paid plan.</p>
+    <a class="btn" href="{{ url_for('plans') }}">View plans</a>
+  </section>
+  <div id="sales-content" hidden>
+    <section class="orders-panel sales-period-panel">
+      <label class="field"><span>Reporting period</span>
+        <select id="sales-period">
+          <option value="today">Today</option><option value="yesterday">Yesterday</option>
+          <option value="this_week">This week</option><option value="this_month" selected>This month</option>
+          <option value="last_month">Last month</option><option value="this_year">This year</option>
+          <option value="custom">Choose dates</option>
+        </select>
+      </label>
+      <label class="field custom-date-field" id="sales-from-field" hidden><span>From</span><input id="sales-date-from" type="date"></label>
+      <label class="field custom-date-field" id="sales-to-field" hidden><span>To</span><input id="sales-date-to" type="date"></label>
+      <p class="hint" id="sales-period-caption"></p>
+    </section>
+
+    <section aria-labelledby="sales-summary-title">
+      <div class="section-heading"><div><h2 id="sales-summary-title">Sales overview</h2>
+        <p class="hint">Sales are grouped by order date; expenses by expense date; refunds by refund date.</p></div></div>
+      <div class="sales-summary-grid">
+        <article class="sales-metric"><span>Total sales</span><strong id="metric-sales">—</strong><small id="metric-sales-detail"></small></article>
+        <article class="sales-metric"><span>Total expenses</span><strong id="metric-expenses">—</strong><small id="metric-expenses-detail"></small></article>
+        <article class="sales-metric"><span>Estimated profit <span title="Sales and profit are different. This estimate uses recorded sales and costs. Missing product costs or other expenses may affect its accuracy.">ⓘ</span></span><strong id="metric-profit">—</strong><small id="metric-profit-detail"></small></article>
+        <article class="sales-metric"><span>Highest-selling product</span><strong class="metric-product" id="metric-best-product">No sales recorded</strong><small id="metric-best-detail"></small></article>
+        <article class="sales-metric"><span>Total refunds</span><strong id="metric-refunds">—</strong><small id="metric-refund-detail"></small></article>
+        <article class="sales-metric"><span>Money to collect</span><strong id="metric-collect">—</strong><small id="metric-collect-detail"></small></article>
+      </div>
+      <p class="hint" id="profit-method-note"></p>
+    </section>
+
+    <div class="sales-overview-layout">
+    <section class="orders-panel sales-performance-panel" aria-labelledby="sales-performance-title">
+      <div class="section-heading">
+        <div><h2 id="sales-performance-title">Sales performance</h2><p class="hint" id="sales-comparison"></p></div>
+        <label class="field sales-granularity"><span>Trend</span><select id="sales-granularity">
+          <option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
+        </select></label>
+      </div>
+      <div id="sales-chart" class="sales-chart" role="img" aria-label="Sales trend"></div>
+      <div class="sales-chart-legend"><span><i></i> Sales</span><span>Values shown in INR</span></div>
+      <div class="sales-breakdown-grid">
+        <div><h3>By order status</h3><div id="sales-status-breakdown" class="sales-breakdown"></div></div>
+        <div><h3>By payment method</h3><div id="sales-payment-breakdown" class="sales-breakdown"></div></div>
+        <div><h3>By delivery method</h3><div id="sales-delivery-breakdown" class="sales-breakdown"></div></div>
+      </div>
+    </section>
+    <aside class="orders-panel sales-insight-panel" aria-labelledby="sales-insight-title">
+      <div class="section-heading"><div><h2 id="sales-insight-title">Sales health</h2><p class="hint">Estimated profit margin</p></div></div>
+      <div class="sales-profit-meter" id="sales-profit-meter" data-performance="positive">
+        <div class="sales-profit-meter-label"><span>Estimated profit margin</span><strong id="sales-margin-value"></strong></div>
+        <div class="sales-profit-meter-track" role="img" aria-label="Estimated profit margin"><span id="sales-profit-meter-fill"></span></div>
+      </div>
+      <p class="hint sales-margin-note" id="sales-margin-note">Based on recorded sales and costs.</p>
+      <div class="sales-insight-stats">
+        <article><span>Valid orders</span><strong id="sales-orders-count">—</strong></article>
+        <article><span>Total refunds</span><strong id="sales-refunds-value">—</strong></article>
+      </div>
+      <a class="btn btn-small btn-ghost sales-insight-link" href="{{ url_for('orders') }}">View orders</a>
+    </aside>
+    </div>
+
+    <section class="orders-panel">
+      <div class="section-heading"><div><h2>Product performance</h2><p class="hint">Costs are estimated from current product records and may not reflect historical prices.</p></div>
+        <div class="sales-table-controls">
+          <label class="field"><span>Sort products</span><select id="product-sales-sort">
+            <option value="quantity">Highest quantity sold</option><option value="sales">Highest sales value</option>
+            <option value="sales_low">Lowest sales value</option><option value="profit">Highest estimated profit</option>
+            <option value="profit_low">Lowest estimated profit</option>
+          </select></label>
+          <a class="btn btn-small btn-ghost" href="{{ url_for('products') }}">View all products</a>
+        </div>
+      </div>
+      <div id="product-performance-rows" class="product-performance-list" aria-live="polite"></div>
+      <p class="hint" id="product-sales-empty" hidden>No product sales recorded in this period.</p>
+    </section>
+
+    <section class="orders-panel collection-panel">
+      <div class="section-heading"><div><h2>Money to collect &amp; refunds</h2>
+        <p class="hint">Outstanding customer balances use completed payments and refunds. COD is kept separate.</p></div>
+        <a class="btn btn-small btn-ghost" href="{{ url_for('orders') }}">View orders</a>
+      </div>
+      <div class="collection-summary">
+        <article><span>Customer payments pending</span><strong id="customer-pending-value">—</strong></article>
+        <article><span>COD not collected</span><strong id="cod-pending-value">—</strong></article>
+        <article><span>Refunds pending / completed</span><strong id="refund-status-value">—</strong></article>
+        <article><span>Courier settlements</span><strong id="settlement-value">Not tracked</strong></article>
+      </div>
+      <div id="outstanding-orders" class="outstanding-orders"></div>
+      <p class="hint" id="settlement-note"></p>
+    </section>
+
+    <section class="orders-panel" id="expense-history">
+      <div class="section-heading"><div><h2>Expense history</h2><p class="hint" id="expense-total-label"></p></div>
+        <div class="sales-table-controls">
+          <label class="field"><span>Category</span><select id="expense-category-filter">
+            <option value="">All categories</option><option value="product_purchase">Product Purchase</option>
+            <option value="production">Production</option><option value="packaging">Packaging</option>
+            <option value="shipping">Shipping</option><option value="marketing">Marketing</option><option value="other">Other</option>
+          </select></label>
+          <label class="field"><span>Sort</span><select id="expense-sort">
+            <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
+            <option value="highest_amount">Highest amount</option><option value="lowest_amount">Lowest amount</option>
+            <option value="category">Category</option>
+          </select></label>
+        </div>
+      </div>
+      <div class="table-wrap"><table class="inventory-table sales-table"><thead><tr>
+        <th>Category</th><th>Amount</th><th>Date</th><th>Note</th><th>Created</th><th>Actions</th>
+      </tr></thead><tbody id="expense-rows"></tbody></table></div>
+      <p class="hint" id="expense-empty" hidden>No expenses recorded in this period.</p>
+    </section>
+
+    <section class="orders-panel advisor-panel">
+      <div class="section-heading"><div><p class="eyebrow">PREMIUM</p><h2>Business Advisor</h2>
+        <p class="hint">AI analysis of your store data. Ask follow-up questions to explore the results.</p></div></div>
+      <div id="advisor-locked" hidden><p>This feature is included with the Pro/Premium plan.</p><a class="btn btn-small" href="{{ url_for('plans') }}">Upgrade plan</a></div>
+      <div id="advisor-content" hidden>
+        <button class="btn btn-ghost" id="analyse-business-btn" type="button">Analyse my business</button>
+        <div id="advisor-insights" class="advisor-insights"></div>
+        <form id="advisor-question-form" class="advisor-question-form">
+          <label class="field"><span>Ask about your business</span><input name="question" maxlength="500" placeholder="Why did sales change? Should I restock my best seller?" required></label>
+          <button class="btn btn-small" type="submit">Ask</button>
+        </form>
+        <p id="advisor-answer" class="hint"></p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<dialog id="expense-dialog" class="inventory-dialog">
+  <form id="expense-form">
+    <div class="dialog-heading"><div><h2 id="expense-dialog-title">Add expense</h2><p class="hint">Record a business expense in INR (₹).</p></div>
+      <button class="icon-button" type="button" data-close-dialog="expense-dialog" aria-label="Close">×</button></div>
+    <div id="expense-form-alert" class="alert" hidden></div>
+    <label class="field"><span>Expense category *</span><select name="category" required>
+      <option value="">Choose category</option><option value="product_purchase">Product Purchase</option>
+      <option value="production">Production</option><option value="packaging">Packaging</option>
+      <option value="shipping">Shipping</option><option value="marketing">Marketing</option><option value="other">Other</option>
+    </select></label>
+    <label class="field" id="custom-expense-field" hidden><span>Custom category</span><input name="custom_category" maxlength="100"></label>
+    <label class="field"><span>Amount (₹) *</span><input name="amount" type="number" min="0.01" step="0.01" required></label>
+    <label class="field"><span>Date *</span><input name="expense_date" type="date" required></label>
+    <label class="field"><span>Note (optional)</span><textarea name="note" rows="3" maxlength="1000"></textarea></label>
+    <div class="dialog-actions"><button class="btn btn-ghost" type="button" data-close-dialog="expense-dialog">Cancel</button>
+      <button class="btn" type="submit" id="save-expense-btn">Save expense</button></div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/pages/sales.js') }}"></script>{% endblock %}

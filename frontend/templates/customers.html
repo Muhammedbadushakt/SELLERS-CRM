@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="customer-page">
+  <header class="customer-header">
+    <div>
+      <p class="eyebrow">STORE MANAGEMENT</p>
+      <h1>Customers</h1>
+      <p class="sub">Understand customer activity, purchase history, and delivery preferences.</p>
+    </div>
+    <div class="customer-actions">
+      <button class="btn" id="add-customer-btn" type="button">+ Add customer</button>
+      <div class="customer-menu">
+        <button class="icon-btn" id="export-customers-btn" type="button" aria-label="Export customers" title="Export" aria-haspopup="menu" aria-expanded="false" aria-controls="export-customers-menu">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12"/>
+            <path d="M8 11l4 4 4-4"/>
+            <path d="M4 19h16"/>
+          </svg>
+        </button>
+        <div id="export-customers-menu" class="customer-menu-panel" role="menu" hidden>
+          <button class="customer-menu-item" id="export-csv-btn" type="button" role="menuitem">Export CSV</button>
+          <button class="customer-menu-item" id="export-xlsx-btn" type="button" role="menuitem">Export Excel</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div id="customers-alert" class="alert" role="status" hidden></div>
+  <section id="customer-store-notice" class="setup-notice" hidden>
+    <div><h2>Connect a store to continue</h2><p class="hint">Customer records are managed within your store.</p></div>
+    <a class="btn btn-small" href="{{ url_for('dashboard') }}">Go to dashboard</a>
+  </section>
+
+  <section class="customer-insights-section" aria-labelledby="customer-insights-title">
+    <div class="section-heading">
+      <div><h2 id="customer-insights-title">Customer insights</h2>
+        <p class="hint" id="insights-period">Loading your customer overview…</p>
+      </div>
+      <label class="period-control">Period
+        <select id="insights-period-select">
+          <option value="month">This month</option>
+          <option value="today">Today</option>
+          <option value="yesterday">Yesterday</option>
+          <option value="week">This week</option>
+          <option value="last_month">Last month</option>
+          <option value="year">This year</option>
+        </select>
+      </label>
+    </div>
+    <div id="customer-insights" class="customer-insights" role="tablist" aria-label="Customer segments" aria-live="polite"></div>
+  </section>
+
+  <section class="customer-list-panel" aria-labelledby="customer-list-title">
+    <div class="section-heading customer-list-heading">
+      <div><h2 id="customer-list-title">Customer directory</h2>
+        <p class="hint" id="customer-count">Loading customers…</p>
+      </div>
+      <div class="customer-list-toolbar">
+        <div id="customer-search-shell" class="customer-search-shell" hidden>
+          <label class="visually-hidden" for="customer-search-input">Search customers</label>
+          <input id="customer-search-input" class="customer-search-input" name="search" form="customer-filters" type="search" placeholder="Search name, phone, email…" autocomplete="off">
+        </div>
+        <button class="icon-btn" id="customer-search-btn" type="button" aria-label="Search customers" title="Search" aria-controls="customer-search-shell" aria-expanded="false" hidden>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M20 20l-3.5-3.5"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="customer-filter-btn" type="button" aria-label="Filter customers" title="Filters">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 6h16"/>
+            <path d="M7 12h10"/>
+            <path d="M10 18h4"/>
+          </svg>
+        </button>
+        <button id="customer-clear-filter-btn" class="text-button" type="button" hidden>Clear</button>
+      </div>
+    </div>
+
+    <form id="customer-filters" class="visually-hidden" aria-hidden="true" tabindex="-1">
+      <input name="type" type="hidden" value="">
+      <input name="city" type="hidden" value="">
+      <input name="sort" type="hidden" value="recently_added">
+      <input name="start_date" type="hidden" value="">
+      <input name="end_date" type="hidden" value="">
+    </form>
+
+    <div id="customer-name-list" class="customer-name-list" aria-live="polite"></div>
+    <div id="customer-empty" class="empty-state" hidden>No customers match these filters.</div>
+    <div class="pagination-row">
+      <button id="customer-prev" class="btn btn-ghost btn-small" type="button" disabled>Previous</button>
+      <span id="customer-pagination" class="hint"></span>
+      <button id="customer-next" class="btn btn-ghost btn-small" type="button" disabled>Next</button>
+    </div>
+  </section>
+</div>
+
+<dialog id="customer-filter-dialog" class="customer-dialog">
+  <form id="customer-filter-form">
+    <div class="dialog-heading">
+      <div><h2>Filter customers</h2><p class="hint">Narrow the directory by segment, city, dates, or sort order.</p></div>
+      <button class="icon-button" type="button" data-close-customer-dialog="customer-filter-dialog" aria-label="Close">×</button>
+    </div>
+    <div class="customer-form-grid">
+      <label class="field"><span>Segment</span>
+        <select name="type">
+          <option value="">All customers</option>
+          <option value="new">New</option>
+          <option value="repeat">Repeat</option>
+          <option value="inactive">Inactive</option>
+          <option value="pending">Pending payment</option>
+          <option value="top">Has completed orders</option>
+          <option value="recent">Recently added</option>
+        </select>
+      </label>
+      <label class="field"><span>City</span><input name="city" maxlength="100" placeholder="Any city"></label>
+      <label class="field customer-form-wide"><span>Sort by</span>
+        <select name="sort">
+          <option value="recently_added">Recently added</option>
+          <option value="oldest">Oldest added</option>
+          <option value="highest_purchase">Highest purchase value</option>
+          <option value="lowest_purchase">Lowest purchase value</option>
+          <option value="most_orders">Most orders</option>
+          <option value="least_orders">Fewest orders</option>
+          <option value="recently_purchased">Recently purchased</option>
+          <option value="longest_inactive">Longest inactive</option>
+          <option value="highest_pending">Highest pending estimate</option>
+        </select>
+      </label>
+      <label class="field"><span>Added from</span><input name="start_date" type="date"></label>
+      <label class="field"><span>Added to</span><input name="end_date" type="date"></label>
+    </div>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" id="customer-reset-filters-btn" type="button">Reset</button>
+      <button class="btn" type="submit">Apply filters</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="customer-edit-dialog" class="customer-dialog">
+  <form id="customer-edit-form">
+    <div class="dialog-heading">
+      <div><h2 id="customer-edit-title">Add customer</h2><p class="hint">Contact details stay private to your store.</p></div>
+      <button class="icon-button" type="button" data-close-customer-dialog="customer-edit-dialog" aria-label="Close">×</button>
+    </div>
+    <div id="customer-form-alert" class="alert" hidden></div>
+    <div class="customer-form-grid">
+      <label class="field"><span>Full name *</span><input name="name" maxlength="150" required></label>
+      <label class="field"><span>Phone *</span><input name="phone" type="tel" autocomplete="tel" required></label>
+      <label class="field"><span>Alternative phone</span><input name="alternative_phone" type="tel"></label>
+      <label class="field"><span>Email</span><input name="email" type="email" maxlength="120"></label>
+      <label class="field customer-form-wide"><span>Address</span><textarea name="address" rows="2" maxlength="2000"></textarea></label>
+      <label class="field"><span>PIN code</span><input name="pincode" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" autocomplete="postal-code" placeholder="6-digit PIN"><small class="hint" data-pincode-status aria-live="polite"></small></label>
+      <label class="field"><span>City</span><input name="city" maxlength="100"></label>
+      <label class="field"><span>District</span><input name="district" maxlength="100"></label>
+      <label class="field"><span>State</span><input name="state" maxlength="100"></label>
+      <label class="field"><span>Landmark</span><input name="landmark" maxlength="255"></label>
+      <label class="field customer-form-wide"><span>General notes</span><textarea name="notes" rows="2" maxlength="10000"></textarea></label>
+      <label class="customer-default-check customer-form-wide"><input name="order_updates_opt_out" type="checkbox"> Do not send customer order updates</label>
+    </div>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" data-close-customer-dialog="customer-edit-dialog">Cancel</button>
+      <button class="btn" type="submit">Save customer</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="customer-profile-dialog" class="customer-dialog customer-profile-dialog">
+  <div class="dialog-heading">
+    <div><h2 id="profile-name">Customer profile</h2><p class="hint" id="profile-subtitle"></p></div>
+    <button class="icon-button" type="button" data-close-customer-dialog="customer-profile-dialog" aria-label="Close">×</button>
+  </div>
+  <div id="profile-alert" class="alert" hidden></div>
+  <div id="profile-content"></div>
+</dialog>
+
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/pincode-directory.js') }}"></script><script src="{{ url_for('static', filename='js/pages/customers.js') }}"></script>{% endblock %}

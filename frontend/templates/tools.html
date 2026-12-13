@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="tools-page">
+  <header class="order-header">
+    <div><p class="eyebrow">ORDER WORKSPACE</p><h1>Order Tools</h1>
+      <p class="sub" id="tools-order-caption">Loading selected order…</p></div>
+    <div class="order-actions">
+      <div id="tools-bulk-nav" class="tools-bulk-nav" hidden>
+        <button class="btn btn-ghost btn-small" id="tools-prev-order" type="button">Previous</button>
+        <span id="tools-bulk-position" class="hint">Order 1 of 1</span>
+        <button class="btn btn-ghost btn-small" id="tools-next-order" type="button">Next</button>
+      </div>
+      <a class="btn btn-ghost" href="{{ url_for('orders') }}">Back to Orders</a>
+    </div>
+  </header>
+  <div id="tools-alert" class="alert" role="status" hidden></div>
+  <section id="tools-missing-order" class="orders-panel" hidden>
+    <h2>Select an order first</h2><p class="hint">Open Order Tools from an order to load its saved customer and product details.</p>
+    <a class="btn" href="{{ url_for('orders') }}">Open Orders</a>
+  </section>
+  <div id="tools-workspace" hidden>
+    <section class="orders-panel tools-tab-panel">
+      <nav class="tool-tabs" aria-label="Order tools">
+        <button type="button" class="tool-tab" data-tool="thank-you">Thank-you card</button>
+        <button type="button" class="tool-tab" data-tool="creative">Special card / poster</button>
+        <button type="button" class="tool-tab" data-tool="invoice">Print invoice</button>
+        <button type="button" class="tool-tab" data-tool="shipping-label">Print shipping label</button>
+      </nav>
+    </section>
+
+    <section class="orders-panel tool-editor creative-studio" id="creative-tool" hidden>
+      <div class="section-heading creative-studio-heading">
+        <div><h2 id="creative-heading">Create a thank-you card</h2>
+          <p class="hint">Pick a demo template, customise the message, then send from the modal.</p></div>
+        <div class="creative-studio-actions">
+          <button type="button" class="btn btn-ghost btn-small" id="save-design-btn">Save</button>
+          <button type="button" class="btn btn-ghost btn-small" id="download-design-btn">Download</button>
+          <button type="button" class="btn btn-ghost btn-small" id="print-design-btn">Print</button>
+          <button type="button" class="btn btn-small" id="open-send-design-btn">Send card</button>
+        </div>
+      </div>
+
+      <div class="demo-template-strip" aria-label="Demo templates">
+        <div class="demo-template-heading">
+          <strong>Demo templates</strong>
+          <span class="hint">Tap a style to start quickly</span>
+        </div>
+        <div id="demo-template-gallery" class="demo-template-gallery"></div>
+      </div>
+
+      <div class="tool-editor-grid creative-studio-grid">
+        <form id="creative-form" class="tool-controls creative-controls">
+          <input type="hidden" name="template" value="minimal">
+          <label class="field"><span>Format</span><select name="format">
+            <option value="card">Card</option><option value="poster">Poster / story</option>
+          </select></label>
+          <label class="field"><span>Headline</span><input name="headline" maxlength="70"></label>
+          <label class="field"><span>Message</span><textarea name="message" rows="4" maxlength="500"></textarea></label>
+          <div class="creative-color-row">
+            <label class="field"><span>Accent colour</span><input name="accent" type="color" value="#1f6f5b"></label>
+            <label class="field"><span>Background colour</span><input name="background" type="color" value="#f7f3ea"></label>
+          </div>
+          <label class="field"><span>Store logo (optional)</span><input name="logo" type="file" accept="image/*"></label>
+          <label class="inline-check"><input name="include_customer" type="checkbox" checked> Include customer name</label>
+          <label class="inline-check"><input name="include_order" type="checkbox"> Include order number</label>
+          <fieldset class="layer-editor">
+            <legend>Selected text layer</legend>
+            <label class="field"><span>Layer</span><select name="layer">
+              <option value="headline">Headline</option><option value="message">Message</option>
+              <option value="store">Store name</option><option value="customer">Customer name</option>
+              <option value="order">Order number</option><option value="custom">Custom text</option>
+            </select></label>
+            <label class="field"><span>Font</span><select name="font">
+              <option value="Arial, sans-serif">Clean</option><option value="Georgia, serif">Classic</option>
+              <option value="Trebuchet MS, sans-serif">Friendly</option><option value="Courier New, monospace">Typewriter</option>
+            </select></label>
+            <label class="field"><span>Text size <output id="layer-size-value">42</output> px</span>
+              <input name="font_size" type="range" min="14" max="100" value="42"></label>
+            <label class="field"><span>Text colour</span><input name="text_color" type="color" value="#20242b"></label>
+            <label class="field"><span>Custom text</span><input name="custom_text" maxlength="120" placeholder="Add your own text"></label>
+            <button type="button" class="btn btn-ghost" id="add-text-btn">Add / update text</button>
+            <p class="hint">Tip: select a layer, then drag it on the canvas to position it.</p>
+          </fieldset>
+        </form>
+        <div class="tool-preview-wrap creative-preview-shell">
+          <div class="tool-preview-heading"><strong>Live canvas</strong><span class="hint" id="creative-preview-caption"></span></div>
+          <canvas id="creative-canvas" width="1200" height="800" aria-label="Design preview"></canvas>
+          <img id="creative-logo-preview" alt="" hidden>
+        </div>
+      </div>
+    </section>
+
+    <section class="orders-panel tool-editor" id="invoice-tool" hidden>
+      <div class="section-heading"><div><h2>Invoice editor</h2>
+        <p class="hint">Uses saved order values and item snapshots. Edits here affect this print only.</p></div></div>
+      <div class="tool-editor-grid invoice-editor-grid">
+        <form id="invoice-form" class="tool-controls">
+          <label class="field"><span>Invoice title</span><input name="title" maxlength="80" value="Invoice"></label>
+          <label class="field"><span>Accent colour</span><input name="accent" type="color" value="#263b80"></label>
+          <label class="field"><span>Customer note (optional)</span><textarea name="note" rows="3" maxlength="500"></textarea></label>
+          <label class="field"><span>Footer</span><textarea name="footer" rows="3" maxlength="300">Thank you for your order.</textarea></label>
+          <label class="inline-check"><input name="show_payment" type="checkbox" checked> Show payment details</label>
+          <div class="tool-actions">
+            <button type="button" class="btn btn-ghost" id="save-invoice-btn">Save print style</button>
+            <button type="button" class="btn btn-ghost" id="reset-invoice-layout-btn">Reset layout</button>
+            <button type="button" class="btn" id="print-invoice-btn">Print / Save as PDF</button>
+          </div>
+        </form>
+        <article class="invoice-preview" id="invoice-preview" aria-label="Invoice preview"></article>
+      </div>
+    </section>
+
+    <section class="orders-panel tool-editor" id="shipping-label-tool" hidden>
+      <div class="section-heading"><div><h2>Shipping label</h2>
+        <p class="hint">Only labels returned by a carrier or recorded from an external booking can be opened or printed here.</p></div></div>
+      <div id="shipping-label-content"></div>
+      <a class="btn btn-ghost" href="{{ url_for('shipping') }}">Open Shipping workspace</a>
+    </section>
+  </div>
+</div>
+
+<dialog id="send-design-dialog" class="tools-send-dialog">
+  <div class="dialog-heading">
+    <div>
+      <h2>Send this design</h2>
+      <p class="hint" id="design-recipient">Choose how to deliver the card.</p>
+    </div>
+    <button class="icon-button" type="button" data-close-tools-dialog="send-design-dialog" aria-label="Close">×</button>
+  </div>
+  <div id="send-design-alert" class="alert" hidden></div>
+  <div class="tools-send-channels">
+    <label class="tools-send-channel">
+      <input id="design-email" type="checkbox">
+      <span class="tools-send-channel-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 7 9-7"/></svg>
+      </span>
+      <span>
+        <strong>Email</strong>
+        <small id="design-email-state">Checks central order email settings.</small>
+      </span>
+    </label>
+    <label class="tools-send-channel">
+      <input id="design-whatsapp" type="checkbox" disabled>
+      <span class="tools-send-channel-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5A8.5 8.5 0 0 1 7.2 18.3L4 20l1.8-3.1A8.5 8.5 0 1 1 20 11.5z"/></svg>
+      </span>
+      <span>
+        <strong>WhatsApp</strong>
+        <small>Unavailable until WhatsApp Business is connected.</small>
+      </span>
+    </label>
+  </div>
+  <div class="dialog-actions">
+    <a class="text-button" href="{{ url_for('whatsapp') }}">Set up WhatsApp</a>
+    <button class="btn btn-ghost" type="button" data-close-tools-dialog="send-design-dialog">Cancel</button>
+    <button class="btn" type="button" id="send-design-btn">Confirm &amp; Send</button>
+  </div>
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/pages/tools.js') }}"></script>{% endblock %}

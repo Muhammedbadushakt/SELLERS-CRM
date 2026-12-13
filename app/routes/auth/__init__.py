@@ -15,21 +15,22 @@ from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from email_validator import validate_email, EmailNotValidError
 from werkzeug.security import generate_password_hash, check_password_hash
 
-from config import Config
-from .extensions import db, limiter
-from .models import (
+from app.config import Config
+from app.extensions import db, limiter
+from app.models import (
     Seller, User, Store, StoreType, ResetOtp
 )
+from app.services.email import send_email_otp
+from app.services.sms import send_sms_otp
 
+# NOTE: the subscription blueprint lives in routes/auth/subscription.py
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
-subscription_bp = Blueprint("subscription", __name__, url_prefix="/subscription")
 
 TURNSTILE_SECRET_KEY = Config.TURNSTILE_SECRET_KEY
 ACCESS_EXPIRES = timedelta(hours=1)
 REFRESH_EXPIRES = timedelta(days=30)
 OTP_EXPIRES = timedelta(minutes=10)
 OTP_RESEND_COOLDOWN = timedelta(seconds=60)
-TRIAL_AMOUNT = Decimal("2.00")  # Rs 2 trial (Go plan)
 
 logger = logging.getLogger("auth")
 
@@ -97,6 +98,14 @@ def normalize_phone(raw):
     return None
 
 
+def to_int(value):
+    """Postgres raises on non-numeric ids (SQLite didn't), so coerce before querying."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def normalize_email(raw):
     try:
         return validate_email((raw or "").strip(), check_deliverability=False).normalized.lower()
@@ -112,20 +121,9 @@ def validate_password(pw):
     return None
 
 
-def send_sms_otp(phone, otp):
-    """Plug in your SMS provider here (MSG91, Twilio, Fast2SMS...)."""
-    if getattr(Config, "DEBUG", False):
-        logger.info("DEV SMS OTP for %s: %s", phone, otp)
-    # TODO: call provider
-    return True
 
 
-def send_email_otp(email, otp):
-    """Plug in your email provider here."""
-    if getattr(Config, "DEBUG", False):
-        logger.info("DEV EMAIL OTP for %s: %s", email, otp)
-    # TODO: call provider
-    return True
+
 
 
 def issue_tokens(seller):
@@ -173,12 +171,55 @@ def store_setup_missing(store):
     return missing
 
 
+def stores_for_seller(seller_id):
+    return Store.query.filter_by(seller_id=seller_id).order_by(Store.id).all()
+
+
+def requested_store_id():
+    raw = request.headers.get("X-Store-Id") or request.args.get("store_id")
+    if raw is None or raw == "":
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def resolve_current_store(seller_id):
+    """Active store for the seller, preferring X-Store-Id when it belongs to them."""
+    stores = stores_for_seller(seller_id)
+    if not stores:
+        return None
+    store_id = requested_store_id()
+    if store_id is not None:
+        for store in stores:
+            if store.id == store_id:
+                return store
+    return stores[0]
+
+
+def store_public_dict(store, include_setup=False):
+    if not store:
+        return None
+    payload = {
+        "id": store.id,
+        "name": store.name,
+        "type": store.store_type.name if store.store_type else None,
+        "address": store.address,
+        "owner_name": store.owner_name,
+        "contact_number": store.contact_number,
+    }
+    if include_setup:
+        payload["setup_missing"] = store_setup_missing(store)
+    return payload
+
+
 def require_store_setup(fn):
     @wraps(fn)
     def wrapper(*args, **kwargs):
         verify_jwt_in_request()
         seller_id = int(get_jwt_identity())
-        store = Store.query.filter_by(seller_id=seller_id).first()
+        store = resolve_current_store(seller_id)
         if not store:
             return jsonify(error="Store not found"), 404
         missing = store_setup_missing(store)
@@ -199,7 +240,7 @@ def require_store_setup(fn):
 # ==========================================
 
 @auth_bp.route("/register", methods=["POST", "GET"])
-@limiter.limit("5 per hour")
+@limiter.limit("5 per hour", methods=["POST"])  # GET (store types) isn't throttled this hard
 def register():
     if request.method == "GET":
         types = StoreType.query.order_by(StoreType.name).all()
@@ -218,7 +259,7 @@ def register():
     phone = normalize_phone(data.get("number"))
     password = data.get("password")
     store_name = (data.get("store_name") or "").strip()
-    store_type_id = data.get("store_type_id")
+    store_type_id = to_int(data.get("store_type_id"))
 
     # Optional at signup; asked again when adding products / orders
     address = (data.get("store_address") or "").strip() or None
@@ -389,6 +430,31 @@ def refresh():
     return jsonify(access_token=access)
 
 
+@auth_bp.route("/me", methods=["GET"])
+@jwt_required()
+def me():
+    seller = db.session.get(Seller, int(get_jwt_identity()))
+    if not seller:
+        return jsonify(error="Account not found"), 404
+    stores = stores_for_seller(seller.id)
+    store = resolve_current_store(seller.id)
+    return jsonify(
+        seller={
+            "id": seller.id, "name": seller.name, "email": seller.email,
+            "number": seller.number, "phone_verified": seller.phone_verified,
+        },
+        store=store_public_dict(store, include_setup=True),
+        stores=[
+            {
+                "id": row.id,
+                "name": row.name,
+                "type": row.store_type.name if row.store_type else None,
+            }
+            for row in stores
+        ],
+    )
+
+
 @auth_bp.route("/logout", methods=["POST"])
 def logout():
     resp = make_response(jsonify(message="Logged out"))
@@ -485,7 +551,7 @@ def google_complete():
     name = (data.get("name") or claims.get("name") or "").strip()
     phone = normalize_phone(data.get("number"))
     store_name = (data.get("store_name") or "").strip()
-    store_type_id = data.get("store_type_id")
+    store_type_id = to_int(data.get("store_type_id"))
 
     address = (data.get("store_address") or "").strip() or None
     owner_name = (data.get("owner_name") or "").strip() or None
@@ -571,7 +637,8 @@ def forgot_password():
         expires_at=_now() + OTP_EXPIRES,
     ))
     db.session.commit()
-    send_email_otp(email, otp)
+    store = Store.query.filter_by(seller_id = seller.id).first()
+    send_email_otp(email, otp,store.name)
     return generic
 
 
@@ -615,7 +682,7 @@ def reset_password():
 @jwt_required()
 def store_setup():
     seller_id = int(get_jwt_identity())
-    store = Store.query.filter_by(seller_id=seller_id).first()
+    store = resolve_current_store(seller_id)
     if not store:
         return jsonify(error="Store not found"), 404
 

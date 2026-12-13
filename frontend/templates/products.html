@@ -1,0 +1,457 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="inventory-page">
+  <header class="inventory-header">
+    <div>
+      <p class="eyebrow">STORE MANAGEMENT</p>
+      <h1>Products</h1>
+      <p class="sub">Manage products, track available stock, and review inventory.</p>
+    </div>
+    <div class="inventory-actions">
+      <button class="btn" id="add-product-btn" type="button">+ Add product</button>
+      <button class="icon-btn" id="import-open-btn" type="button" aria-label="Import products" title="Import products">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12"/>
+          <path d="M8 11l4 4 4-4"/>
+          <path d="M4 19h16"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="export-products-csv" type="button" aria-label="Export products" title="Export products">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 21V9"/>
+          <path d="M8 13l4-4 4 4"/>
+          <path d="M4 5h16"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="report-open-btn" type="button" aria-label="Stock report" title="Stock report">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 19V5"/>
+          <path d="M4 19h16"/>
+          <path d="M8 16V10"/>
+          <path d="M12 16V7"/>
+          <path d="M16 16v-4"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="products-alert" class="alert" role="status" hidden></div>
+  <section id="store-setup-notice" class="setup-notice" hidden>
+    <div>
+      <h2>Complete your store setup</h2>
+      <p class="hint" id="store-setup-hint"></p>
+    </div>
+    <a class="btn btn-small" href="{{ url_for('dashboard') }}">Go to dashboard</a>
+  </section>
+
+  <section class="products-panel" aria-labelledby="all-products-title">
+    <div class="products-toolbar">
+      <div class="products-toolbar-search">
+        <label class="visually-hidden" for="product-search-input">Search products</label>
+        <input id="product-search-input" class="products-search-input" type="search" placeholder="Search" autocomplete="off">
+        <button class="icon-btn products-search-barcode" id="scan-open-btn" type="button" aria-label="Scan or look up barcode" title="Scan / look up barcode">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
+            <path d="M7 8v8M10 8v8M13 8v5M16 8v8"/>
+          </svg>
+        </button>
+      </div>
+      <div class="products-toolbar-actions">
+        <div class="view-toggle" role="group" aria-label="Product view">
+          <button class="icon-btn view-btn" id="view-table-btn" type="button" data-view="table" aria-pressed="true" title="Table view" aria-label="Table view">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <button class="icon-btn view-btn" id="view-grid-4-btn" type="button" data-view="grid-4" aria-pressed="false" title="Grid view" aria-label="Grid view">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2.5" y="3.5" width="8" height="7" rx="1"/><rect x="13.5" y="3.5" width="8" height="7" rx="1"/><rect x="2.5" y="13.5" width="8" height="7" rx="1"/><rect x="13.5" y="13.5" width="8" height="7" rx="1"/></svg>
+          </button>
+        </div>
+        <button class="btn btn-ghost btn-small" id="filter-open-btn" type="button">
+          <span class="filter-btn-label">Filters</span>
+        </button>
+        <button id="clear-filter-btn" class="text-button" type="button" hidden>Clear filters</button>
+      </div>
+    </div>
+
+    <div id="bulk-edit-toolbar" class="bulk-edit-toolbar">
+      <label class="bulk-select-all"><input id="select-visible-products" type="checkbox"> Select this page</label>
+      <span class="hint" id="bulk-selection-count">0 selected</span>
+      <button class="btn btn-small btn-ghost" id="bulk-edit-open-btn" type="button" disabled>Bulk edit</button>
+      <button class="text-button" id="clear-product-selection-btn" type="button" hidden>Clear selection</button>
+    </div>
+
+    <div id="products-table-shell" class="table-wrap products-table-wrap">
+      <table class="products-table" aria-labelledby="all-products-title">
+        <caption class="visually-hidden" id="all-products-title">All products</caption>
+        <thead>
+          <tr>
+            <th scope="col" class="col-check"><span class="visually-hidden">Select</span></th>
+            <th scope="col">Product</th>
+            <th scope="col">Category</th>
+            <th scope="col">Stock</th>
+            <th scope="col">Price</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="col-actions">Action</th>
+          </tr>
+        </thead>
+        <tbody id="product-list"></tbody>
+      </table>
+    </div>
+    <div id="product-grid" class="product-grid" hidden aria-live="polite"></div>
+    <p class="hint products-empty-hint" id="product-count">Loading your inventory…</p>
+    <div class="pagination-row products-pagination">
+      <span id="pagination-info" class="hint"></span>
+      <div class="pagination-controls">
+        <button id="previous-page-btn" class="btn btn-ghost btn-small" type="button" disabled>Prev</button>
+        <button id="next-page-btn" class="btn btn-ghost btn-small" type="button" disabled>Next</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<dialog id="report-dialog" class="inventory-dialog report-dialog">
+  <div class="dialog-heading">
+    <div>
+      <h2 id="report-title">Stock report</h2>
+      <p class="hint">Estimated values use recorded product costs and selling prices.</p>
+    </div>
+    <button class="icon-button" type="button" data-close-dialog="report-dialog" aria-label="Close">×</button>
+  </div>
+  <div class="inventory-actions report-dialog-actions">
+    <div class="inventory-menu">
+      <button class="icon-btn" id="report-download-btn" type="button" aria-label="Download report" title="Download" aria-haspopup="menu" aria-expanded="false" aria-controls="report-download-menu">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12"/>
+          <path d="M8 11l4 4 4-4"/>
+          <path d="M4 19h16"/>
+        </svg>
+      </button>
+      <div id="report-download-menu" class="inventory-menu-panel" role="menu" hidden>
+        <button class="inventory-menu-item" id="export-report-csv" type="button" role="menuitem">Stock report CSV</button>
+        <button class="inventory-menu-item" id="export-report-xlsx" type="button" role="menuitem">Stock report Excel</button>
+        <button class="inventory-menu-item" id="export-movements-csv" type="button" role="menuitem">Movement history CSV</button>
+        <button class="inventory-menu-item" id="export-movements-xlsx" type="button" role="menuitem">Movement history Excel</button>
+      </div>
+    </div>
+    <button class="icon-btn" id="print-report-btn" type="button" aria-label="Print report" title="Print">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6 9V3h12v6"/>
+        <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+        <path d="M6 14h12v7H6z"/>
+      </svg>
+    </button>
+  </div>
+  <div id="report-summary" class="report-summary" aria-live="polite"></div>
+  <div class="report-products-section">
+    <button class="btn btn-ghost btn-small" id="report-see-all-btn" type="button" aria-expanded="false" aria-controls="report-table-wrap">
+      See all products
+    </button>
+    <div id="report-table-wrap" class="table-wrap report-table-wrap" hidden>
+      <table class="inventory-table">
+        <thead><tr><th>Product</th><th>SKU</th><th>Physical</th><th>Available</th><th>Reserved</th><th>Damaged</th><th>Missing</th><th>Status</th></tr></thead>
+        <tbody id="report-table-body"></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="dialog-actions">
+    <button class="btn btn-ghost" type="button" data-close-dialog="report-dialog">Close</button>
+  </div>
+</dialog>
+
+<dialog id="filter-dialog" class="inventory-dialog filter-dialog">
+  <form id="product-filters">
+    <div class="dialog-heading">
+      <div><h2>Filters</h2><p class="hint">Narrow the product list by category, stock, or sort order.</p></div>
+      <button class="icon-button" type="button" data-close-dialog="filter-dialog" aria-label="Close">×</button>
+    </div>
+    <div class="dialog-grid filter-dialog-grid">
+      <label class="field full-width"><span>Search products</span>
+        <input name="search" type="search" placeholder="Name, SKU, barcode, keyword…">
+      </label>
+      <label class="field"><span>Category</span>
+        <select name="category_id" id="category-filter"><option value="">All categories</option></select>
+      </label>
+      <label class="field"><span>Stock status</span>
+        <select name="status">
+          <option value="">All stock</option>
+          <option value="in_stock">In stock</option>
+          <option value="low_stock">Low stock</option>
+          <option value="out_of_stock">Out of stock</option>
+          <option value="dead_stock">Dead stock</option>
+        </select>
+      </label>
+      <label class="field full-width"><span>Sort by</span>
+        <select name="sort">
+          <option value="recently_added">Recently added</option>
+          <option value="lowest_stock">Lowest available stock</option>
+          <option value="highest_stock">Highest available stock</option>
+          <option value="highest_selling">Highest selling</option>
+          <option value="lowest_selling">Lowest selling</option>
+          <option value="dead_stock">Dead stock</option>
+        </select>
+      </label>
+    </div>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" id="reset-filters-btn" type="button">Reset</button>
+      <button class="btn" type="submit">Apply filters</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="stock-dialog" class="inventory-dialog">
+  <form id="stock-form">
+    <div class="dialog-heading">
+      <div><h2 id="stock-dialog-title">Update stock</h2>
+        <p class="hint" id="stock-product-label">Stock is updated with a recorded movement and reason.</p>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog="stock-dialog" aria-label="Close">×</button>
+    </div>
+    <div id="stock-form-alert" class="alert" hidden></div>
+    <input type="hidden" name="product_id" id="stock-product" required>
+    <div class="dialog-grid">
+      <label class="field" id="stock-variation-field"><span>Variation</span>
+        <select name="variation_id" id="stock-variation"><option value="">Product stock</option></select>
+      </label>
+      <label class="field"><span>Action</span>
+        <select name="action" required>
+          <option value="add">Add stock</option>
+          <option value="reduce">Reduce stock</option>
+          <option value="damaged">Mark damaged</option>
+          <option value="missing">Mark missing</option>
+          <option value="return_good">Return — good to sell</option>
+          <option value="return_damaged">Return — damaged</option>
+          <option value="return_inspection">Return — needs inspection</option>
+          <option value="inspect_good">Inspection — good to sell</option>
+          <option value="inspect_damaged">Inspection — damaged</option>
+          <option value="reserve">Reserve</option>
+          <option value="release">Release reservation</option>
+          <option value="sale">Record sale</option>
+        </select>
+      </label>
+      <label class="field"><span>Quantity</span><input name="quantity" type="number" min="1" step="1" required></label>
+      <label class="field full-width"><span>Reason *</span><input name="reason" maxlength="255" placeholder="e.g. New stock received" required></label>
+    </div>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" data-close-dialog="stock-dialog">Cancel</button>
+      <button class="btn" type="submit">Update stock</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="price-dialog" class="inventory-dialog">
+  <form id="price-form">
+    <div class="dialog-heading">
+      <div><h2 id="price-dialog-title">Edit price</h2>
+        <p class="hint" id="price-product-label">Update the selling price for this product.</p>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog="price-dialog" aria-label="Close">×</button>
+    </div>
+    <div id="price-form-alert" class="alert" hidden></div>
+    <input type="hidden" name="product_id" id="price-product" required>
+    <label class="field"><span>Selling price *</span>
+      <input name="selling_price" type="number" min="0" step="0.01" required>
+    </label>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" data-close-dialog="price-dialog">Cancel</button>
+      <button class="btn" type="submit">Save price</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="product-dialog" class="inventory-dialog">
+  <form id="product-form" method="dialog">
+    <div class="dialog-heading">
+      <div><h2 id="product-dialog-title">Add product</h2><p class="hint">Only the essentials are required. Open Advanced for optional details.</p></div>
+      <button class="icon-button" type="button" data-close-dialog="product-dialog" aria-label="Close">×</button>
+    </div>
+    <div id="product-form-alert" class="alert" hidden></div>
+    <div class="dialog-grid product-essential-grid">
+      <div class="field"><label for="product-name-input">Product name *</label><input id="product-name-input" name="name" maxlength="255" required></div>
+      <label class="field category-field"><span>Category *</span>
+        <select name="category_id" id="product-category" required><option value="">Select a category</option></select>
+        <button class="text-button" id="new-category-btn" type="button">+ Add category</button>
+      </label>
+      <label class="field"><span>Selling price *</span><input name="selling_price" type="number" min="0" step="0.01" required></label>
+      <label class="field" id="initial-quantity-field"><span>Stock count *</span>
+        <input name="initial_quantity" type="number" min="0" step="1" value="0" required>
+      </label>
+      <label class="field full-width"><span>Keywords</span><input name="keywords" maxlength="2000" placeholder="Comma-separated search terms"></label>
+      <div class="field full-width product-image-field">
+        <span class="product-image-label">Product image</span>
+        <div class="product-image-input" id="product-image-input">
+          <img id="product-image-preview" class="product-image-preview" alt="" hidden>
+          <div class="product-image-control">
+            <input id="product-image-url" name="image_url" type="url" maxlength="500" placeholder="Paste image URL or upload a file" aria-describedby="product-image-guide">
+            <input id="product-image-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif" hidden>
+            <button class="btn btn-small btn-ghost" id="product-image-upload-btn" type="button">Upload</button>
+            <button class="text-button" id="product-image-clear-btn" type="button" hidden>Clear</button>
+          </div>
+          <div class="product-image-guide" id="product-image-guide" hidden>
+            <p class="hint">Add a clear product photo so customers and staff can recognize the item quickly.</p>
+            <ul class="hint product-image-tips">
+              <li>Upload your own file, paste a public image link, or choose from our stock library</li>
+              <li>Upload JPG, PNG, WEBP, or GIF up to 2 MB</li>
+              <li>Links must start with <strong>https://</strong> or <strong>http://</strong> and stay publicly reachable</li>
+            </ul>
+          </div>
+          <div class="product-image-actions">
+            <button class="btn btn-small btn-ghost" id="product-library-open-btn" type="button" aria-expanded="false" aria-controls="product-image-library-panel">Add from library</button>
+          </div>
+          <small id="product-image-status" class="hint" aria-live="polite"></small>
+        </div>
+        <div class="product-image-library-panel" id="product-image-library-panel" hidden>
+          <div class="product-library-heading">
+            <strong>Stock image library</strong>
+            <button class="text-button" id="product-library-close-btn" type="button">Close</button>
+          </div>
+          <div class="product-library-search">
+            <label class="visually-hidden" for="product-library-search-input">Search stock images</label>
+            <input id="product-library-search-input" type="search" placeholder="Search stock images…">
+            <button class="btn btn-small" id="product-library-search-btn" type="button">Search</button>
+          </div>
+          <p class="hint" id="product-library-empty" hidden>No stock images match that search.</p>
+          <div class="product-image-library" id="product-image-library" role="listbox" aria-label="Product image library">
+            <button type="button" class="product-library-option" role="option" aria-selected="false" data-image-url="{{ url_for('static', filename='img/product-library/demo-shirt.jpg') }}" data-search="shirt apparel clothing tshirt tee fashion" title="Shirt">
+              <img src="{{ url_for('static', filename='img/product-library/demo-shirt.jpg') }}" alt="Shirt thumbnail" loading="lazy">
+              <span>Shirt</span>
+            </button>
+            <button type="button" class="product-library-option" role="option" aria-selected="false" data-image-url="{{ url_for('static', filename='img/product-library/demo-bottle.jpg') }}" data-search="bottle dropper serum skincare beauty liquid" title="Bottle">
+              <img src="{{ url_for('static', filename='img/product-library/demo-bottle.jpg') }}" alt="Bottle thumbnail" loading="lazy">
+              <span>Bottle</span>
+            </button>
+            <button type="button" class="product-library-option" role="option" aria-selected="false" data-image-url="{{ url_for('static', filename='img/product-library/demo-earbuds.jpg') }}" data-search="earbuds earphones headphones electronics audio" title="Earbuds">
+              <img src="{{ url_for('static', filename='img/product-library/demo-earbuds.jpg') }}" alt="Earbuds thumbnail" loading="lazy">
+              <span>Earbuds</span>
+            </button>
+            <button type="button" class="product-library-option" role="option" aria-selected="false" data-image-url="{{ url_for('static', filename='img/product-library/demo-box.jpg') }}" data-search="box gift packaging parcel package" title="Gift box">
+              <img src="{{ url_for('static', filename='img/product-library/demo-box.jpg') }}" alt="Gift box thumbnail" loading="lazy">
+              <span>Box</span>
+            </button>
+            <button type="button" class="product-library-option" role="option" aria-selected="false" data-image-url="{{ url_for('static', filename='img/product-library/demo-mug.jpg') }}" data-search="mug cup coffee ceramic drinkware" title="Mug">
+              <img src="{{ url_for('static', filename='img/product-library/demo-mug.jpg') }}" alt="Mug thumbnail" loading="lazy">
+              <span>Mug</span>
+            </button>
+            <button type="button" class="product-library-option" role="option" aria-selected="false" data-image-url="{{ url_for('static', filename='img/product-library/demo-jar.jpg') }}" data-search="jar cream skincare beauty moisturizer" title="Jar">
+              <img src="{{ url_for('static', filename='img/product-library/demo-jar.jpg') }}" alt="Jar thumbnail" loading="lazy">
+              <span>Jar</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <details class="product-advanced" id="product-advanced">
+      <summary>Advanced <span class="hint">optional</span></summary>
+      <details class="variation-editor" id="variation-editor">
+        <summary>This product has variations</summary>
+        <p class="hint">Set stock separately for each variation. Parent-level stock count will be disabled.</p>
+        <div id="variation-rows"></div>
+        <button class="btn btn-small btn-ghost" id="add-variation-row" type="button">Add variation</button>
+      </details>
+      <div class="dialog-grid product-advanced-grid">
+        <label class="field"><span>Product cost</span><input name="cost_price" type="number" min="0" step="0.01"></label>
+        <label class="field"><span>Additional costs</span><input name="additional_costs" type="number" min="0" step="0.01"></label>
+        <label class="field"><span>Product type</span><input id="product-type-input" name="product_type" maxlength="50" placeholder="e.g. Apparel"></label>
+        <label class="field"><span>SKU <span class="opt">— generated if blank</span></span><input name="sku" maxlength="100"></label>
+        <label class="field"><span>Barcode <span class="opt">— generated if blank</span></span><input name="barcode" maxlength="32"></label>
+        <label class="field"><span>Low-stock alert at</span><input name="low_stock_alert" type="number" min="0" step="1" value="5"></label>
+        <label class="field full-width"><span>Internal notes</span><textarea name="remarks" rows="2" maxlength="5000"></textarea></label>
+        <div class="field full-width product-advanced-low">
+          <label class="field"><span>Description</span><textarea id="product-description-input" name="description" rows="3" maxlength="10000"></textarea></label>
+          <label class="field"><span>Supplier</span><input name="supplier_name" maxlength="150"></label>
+          <label class="field"><span>Supplier contact</span><input name="supplier_contact" maxlength="50"></label>
+        </div>
+      </div>
+    </details>
+
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" data-close-dialog="product-dialog">Cancel</button>
+      <button class="btn" id="save-product-btn" type="submit">Save product</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="bulk-edit-dialog" class="inventory-dialog">
+  <form id="bulk-edit-form">
+    <div class="dialog-heading">
+      <div><h2>Bulk edit products</h2><p class="hint"><span id="bulk-edit-count">0</span> selected. Leave fields unchanged unless you choose a new value.</p></div>
+      <button class="icon-button" type="button" data-close-dialog="bulk-edit-dialog" aria-label="Close">×</button>
+    </div>
+    <div id="bulk-edit-alert" class="alert" hidden></div>
+    <label class="field"><span>Category</span><select name="category_id"><option value="">Keep each current category</option><option value="__none__">Uncategorized</option></select></label>
+    <label class="field"><span>Product type</span><input name="product_type" maxlength="50" placeholder="Leave blank to keep current type"></label>
+    <label class="field"><span>Low-stock alert quantity</span><input name="low_stock_alert" type="number" min="0" step="1" placeholder="Leave blank to keep current alert"></label>
+    <p class="hint">Bulk edit updates category, product type, and low-stock threshold only. Prices, stock, SKUs and barcodes are left unchanged.</p>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" data-close-dialog="bulk-edit-dialog">Cancel</button>
+      <button class="btn" type="submit">Update selected products</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="category-dialog" class="inventory-dialog">
+  <form id="category-form">
+    <div class="dialog-heading">
+      <div><h2>Add category</h2><p class="hint">Create a category for this store.</p></div>
+      <button class="icon-button" type="button" data-close-dialog="category-dialog" aria-label="Close">×</button>
+    </div>
+    <div id="category-alert" class="alert" hidden></div>
+    <label class="field"><span>Category name *</span><input name="name" maxlength="100" required></label>
+    <label class="field"><span>Description</span><textarea name="description" rows="2" maxlength="2000"></textarea></label>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" data-close-dialog="category-dialog">Cancel</button>
+      <button class="btn" type="submit">Save category</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="detail-dialog" class="inventory-dialog">
+  <div class="dialog-heading">
+    <div><h2 id="detail-title">Product details</h2><p class="hint" id="detail-subtitle"></p></div>
+    <button class="icon-button" type="button" data-close-dialog="detail-dialog" aria-label="Close">×</button>
+  </div>
+  <div id="detail-content"></div>
+  <div class="dialog-actions"><button class="btn btn-ghost" type="button" data-close-dialog="detail-dialog">Close</button></div>
+</dialog>
+
+<dialog id="import-dialog" class="inventory-dialog">
+  <div class="dialog-heading">
+    <div><h2>Import products</h2><p class="hint">Review validation before any products or stock are saved.</p></div>
+    <button class="icon-button" type="button" data-close-dialog="import-dialog" aria-label="Close">×</button>
+  </div>
+  <div id="import-alert" class="alert" hidden></div>
+  <div class="inventory-actions template-actions">
+    <button class="btn btn-small btn-ghost" id="template-csv-btn" type="button">Download CSV template</button>
+    <button class="btn btn-small btn-ghost" id="template-xlsx-btn" type="button">Download Excel template</button>
+  </div>
+  <label class="upload-area" for="import-file">
+    <strong>Choose a CSV or XLSX file</strong>
+    <span class="hint" id="import-file-name">Maximum file size: 10 MB</span>
+    <input id="import-file" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+  </label>
+  <button class="btn" id="preview-import-btn" type="button" disabled>Validate and preview</button>
+  <div id="import-preview" class="import-preview" hidden></div>
+  <div class="dialog-actions">
+    <button class="btn btn-ghost" type="button" data-close-dialog="import-dialog">Cancel</button>
+    <button class="btn" id="commit-import-btn" type="button" disabled>Import valid products</button>
+  </div>
+</dialog>
+
+<dialog id="barcode-dialog" class="inventory-dialog">
+  <form id="barcode-form">
+    <div class="dialog-heading">
+      <div><h2>Barcode lookup</h2><p class="hint">Scan a barcode or type its value.</p></div>
+      <button class="icon-button" type="button" data-close-dialog="barcode-dialog" aria-label="Close">×</button>
+    </div>
+    <div id="barcode-alert" class="alert" hidden></div>
+    <label class="field"><span>Barcode</span>
+      <input id="barcode-input" name="barcode" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+    </label>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" data-close-dialog="barcode-dialog">Close</button>
+      <button class="btn" type="submit">Find product</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/pages/products.js') }}"></script>{% endblock %}

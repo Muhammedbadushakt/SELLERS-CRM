@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="notifications-page" data-protected-page hidden>
+  <header class="section-heading notifications-header">
+    <div>
+      <p class="eyebrow">STORE ALERTS</p>
+      <h1>Notifications</h1>
+      <p class="sub">Inventory, order issues, WhatsApp drafts, and failed customer updates in one place.</p>
+    </div>
+    <div class="notifications-actions">
+      <button class="btn btn-ghost" id="notifications-mark-all-btn" type="button">Mark all read</button>
+      <button class="btn btn-ghost" id="notifications-refresh-btn" type="button">Refresh</button>
+    </div>
+  </header>
+
+  <div id="notifications-alert" class="alert" role="status" hidden></div>
+  <section id="notifications-store-notice" class="setup-notice" hidden>
+    <div>
+      <h2>Connect a store to continue</h2>
+      <p class="hint">Notifications are scoped to your active store.</p>
+    </div>
+    <a class="btn btn-small" href="{{ url_for('dashboard') }}">Go to dashboard</a>
+  </section>
+
+  <section class="notifications-toolbar" aria-label="Notification filters">
+    <div class="notifications-filters" role="tablist" aria-label="Category">
+      <button type="button" class="chip active" data-category="" role="tab" aria-selected="true">All</button>
+      <button type="button" class="chip" data-category="inventory" role="tab" aria-selected="false">Inventory</button>
+      <button type="button" class="chip" data-category="order" role="tab" aria-selected="false">Orders</button>
+      <button type="button" class="chip" data-category="whatsapp" role="tab" aria-selected="false">WhatsApp</button>
+      <button type="button" class="chip" data-category="communication" role="tab" aria-selected="false">Messages</button>
+    </div>
+    <label class="notifications-unread-toggle">
+      <input type="checkbox" id="notifications-unread-only">
+      <span>Unread only</span>
+    </label>
+  </section>
+
+  <p class="hint" id="notifications-count">Loading notifications…</p>
+  <div id="notifications-list" class="notifications-list" aria-live="polite"></div>
+  <div class="pagination-row" id="notifications-pagination" hidden>
+    <button class="btn btn-ghost btn-small" id="notifications-prev" type="button">Previous</button>
+    <span id="notifications-page-label" class="hint"></span>
+    <button class="btn btn-ghost btn-small" id="notifications-next" type="button">Next</button>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/pages/notifications.js') }}"></script>{% endblock %}

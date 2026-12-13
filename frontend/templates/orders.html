@@ -1,0 +1,339 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="order-page">
+  <header class="order-header">
+    <div><p class="eyebrow">STORE MANAGEMENT</p><h1>Orders</h1>
+      <p class="sub">Create orders, manage fulfillment, and keep customers informed.</p></div>
+    <div class="order-actions">
+      <button class="btn" id="create-order-btn" type="button">+ Add order</button>
+      <button class="icon-btn" id="export-orders-btn" type="button" aria-label="Export orders" title="Export orders">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12"/>
+          <path d="M8 11l4 4 4-4"/>
+          <path d="M4 19h16"/>
+        </svg>
+      </button>
+      <a class="icon-btn" href="{{ url_for('shipping') }}" aria-label="Shipping workspace" title="Shipping workspace">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/>
+          <path d="M15 18H9"/>
+          <path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/>
+          <path d="M17 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>
+          <path d="M7 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>
+        </svg>
+      </a>
+    </div>
+  </header>
+  <div id="orders-alert" class="alert" role="status" hidden></div>
+  <section id="orders-store-notice" class="setup-notice" hidden>
+    <div><h2>Connect a store to continue</h2><p class="hint">Orders are managed within your store.</p></div>
+    <a class="btn btn-small" href="{{ url_for('dashboard') }}">Go to dashboard</a>
+  </section>
+
+  <section aria-label="Order summary">
+    <div id="order-summary" class="order-summary"></div>
+  </section>
+
+  <section class="orders-panel" aria-labelledby="order-status-title">
+    <div class="section-heading order-status-heading">
+      <div><h2 id="order-status-title">Order workflow</h2><p class="hint">Order progress and payment status are tracked separately.</p></div>
+      <div id="order-quick-tools" class="order-tools-icons" aria-label="Order quick tools"></div>
+    </div>
+    <div class="order-status-nav" id="order-status-nav" role="group" aria-label="Filter orders by status"></div>
+    <div class="orders-toolbar">
+      <div class="orders-toolbar-search">
+        <label class="visually-hidden" for="order-search-input">Search orders</label>
+        <span class="orders-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+        <input id="order-search-input" class="orders-search-input" name="search" form="order-filter-form" type="search" placeholder="Order ID, customer, product, SKU, barcode or AWB" autocomplete="off">
+        <button id="order-search-clear" class="orders-search-clear" type="button" aria-label="Clear order search" title="Clear search" hidden>×</button>
+      </div>
+      <div class="orders-toolbar-actions">
+        <div class="view-toggle" role="group" aria-label="Order view">
+          <button class="icon-btn view-btn view-selected" id="orders-view-table-btn" type="button" data-view="table" aria-pressed="true" title="Table view" aria-label="Table view">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <button class="icon-btn view-btn" id="orders-view-grid-btn" type="button" data-view="grid" aria-pressed="false" title="Grid view" aria-label="Grid view">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2.5" y="3.5" width="8" height="7" rx="1"/><rect x="13.5" y="3.5" width="8" height="7" rx="1"/><rect x="2.5" y="13.5" width="8" height="7" rx="1"/><rect x="13.5" y="13.5" width="8" height="7" rx="1"/></svg>
+          </button>
+        </div>
+        <button class="icon-btn" id="order-filter-btn" type="button" aria-label="Filter orders" title="Filters">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 6h16"/>
+            <path d="M7 12h10"/>
+            <path d="M10 18h4"/>
+          </svg>
+        </button>
+        <button id="order-clear-filter-btn" class="text-button" type="button" hidden>Clear</button>
+      </div>
+    </div>
+    <form id="order-filter-form" class="visually-hidden" aria-hidden="true" tabindex="-1">
+      <input name="payment_status" type="hidden" value="">
+      <input name="start_date" type="hidden" value="">
+      <input name="end_date" type="hidden" value="">
+    </form>
+    <div class="order-selection-bar">
+      <p id="orders-count" class="hint">Loading orders…</p>
+      <div class="order-selection-actions">
+        <label class="order-select-page"><input id="select-page-orders" type="checkbox"> Select this page</label>
+        <span id="order-selection-count" class="hint">0 selected</span>
+        <button class="btn btn-small" id="bulk-send-update-btn" type="button" disabled>Send update to selected</button>
+      </div>
+    </div>
+    <div id="orders-table-shell" class="table-wrap">
+      <table class="orders-table">
+        <thead><tr><th>Order ID</th><th>Customer</th><th>Items</th><th>Order status</th>
+          <th>Payment</th><th>Total</th><th>Date</th><th>Actions</th></tr></thead>
+        <tbody id="orders-table-body"></tbody>
+      </table>
+    </div>
+    <div id="orders-grid" class="order-grid grid-4" hidden aria-live="polite"></div>
+    <div id="orders-empty" class="empty-state" hidden>No orders match these filters.</div>
+    <div class="pagination-row">
+      <button id="orders-prev" class="btn btn-ghost btn-small" type="button" disabled>Previous</button>
+      <span id="orders-page-info" class="hint"></span>
+      <button id="orders-next" class="btn btn-ghost btn-small" type="button" disabled>Next</button>
+    </div>
+  </section>
+
+  <section class="orders-panel" aria-labelledby="ready-pack-title">
+    <div class="section-heading"><div><h2 id="ready-pack-title">Ready to pack</h2>
+      <p class="hint">Packing checks are saved to each order. Optional insert checks do not block packing.</p></div></div>
+    <div id="ready-pack-list" class="ready-pack-list"></div>
+  </section>
+</div>
+
+<dialog id="order-filter-dialog" class="order-dialog filter-dialog">
+  <form id="order-filter-modal-form">
+    <div class="dialog-heading">
+      <div><h2>Filter orders</h2><p class="hint">Narrow orders by payment status or date range.</p></div>
+      <button class="icon-button" type="button" data-close-order-dialog="order-filter-dialog" aria-label="Close">×</button>
+    </div>
+    <div class="order-form-grid filter-dialog-grid">
+      <label class="field order-form-wide"><span>Payment status</span>
+        <select name="payment_status">
+          <option value="">All payments</option>
+          <option value="unpaid">Unpaid</option>
+          <option value="partially_paid">Partially paid</option>
+          <option value="paid">Paid</option>
+          <option value="cod_not_collected">COD not collected</option>
+          <option value="refund_pending">Refund pending</option>
+          <option value="partially_refunded">Partially refunded</option>
+          <option value="refunded">Refunded</option>
+        </select>
+      </label>
+      <label class="field"><span>From date</span><input name="start_date" type="date"></label>
+      <label class="field"><span>To date</span><input name="end_date" type="date"></label>
+    </div>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" id="order-reset-filters-btn" type="button">Reset</button>
+      <button class="btn" type="submit">Apply filters</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="order-create-dialog" class="order-dialog">
+  <form id="order-create-form">
+    <div class="dialog-heading">
+      <div><h2>Create order</h2><p class="hint">Choose a customer, products and delivery details.</p></div>
+      <button class="icon-button" type="button" data-close-order-dialog="order-create-dialog" aria-label="Close">×</button>
+    </div>
+    <div id="order-form-alert" class="alert" hidden></div>
+    <ol class="order-steps" aria-label="Order form steps">
+      <li class="step-active" data-step-label="1">Customer</li>
+      <li data-step-label="2">Products</li>
+      <li data-step-label="3">Shipping</li>
+      <li data-step-label="4">Payment</li>
+    </ol>
+
+    <section class="order-form-step" data-order-step="1">
+      <label class="field"><span>Find existing customer</span><input id="order-customer-search" type="search" placeholder="Search name, phone or email"></label>
+      <div id="order-customer-results" class="customer-picker-results"></div>
+      <label id="saved-address-field" class="field" hidden><span>Saved delivery address</span><select id="saved-address-select"><option value="">Enter a new address</option></select></label>
+      <p id="selected-customer" class="selected-customer hint">No existing customer selected. Fill new customer details below.</p>
+      <div class="order-form-grid">
+        <label class="field"><span>Customer name *</span><input name="customer_name" maxlength="150" required></label>
+        <label class="field"><span>Mobile *</span><input name="customer_phone" type="tel" required></label>
+        <label class="field"><span>Email</span><input name="customer_email" type="email" maxlength="120"></label>
+        <label class="field"><span>Delivery method</span><select name="delivery_method">
+          <option value="delivery">Delivery</option><option value="local_handover">Local handover</option><option value="customer_pickup">Customer pickup</option>
+        </select></label>
+        <label class="field order-form-wide order-delivery-field"><span>Address *</span><input name="address_line" maxlength="255"></label>
+        <label class="field order-delivery-field"><span>Landmark</span><input name="landmark" maxlength="255"></label>
+        <label class="field order-delivery-field"><span>City</span><input name="city" maxlength="100" autocomplete="address-level2"></label>
+        <label class="field order-delivery-field"><span>District</span><input name="district" maxlength="100"></label>
+        <label class="field order-delivery-field"><span>State</span><input name="state" maxlength="100" autocomplete="address-level1"></label>
+        <label class="field order-delivery-field"><span>PIN code *</span><input name="pincode" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" autocomplete="postal-code"></label>
+        <div class="order-delivery-field order-postal-actions">
+          <button class="btn btn-ghost btn-small" id="order-pincode-lookup-btn" type="button" hidden>Retry PIN lookup</button>
+          <p id="order-pincode-status" class="hint" role="status" aria-live="polite"></p>
+        </div>
+        <label class="field"><span>Country</span><input name="country" value="India" maxlength="100"></label>
+        <label class="field order-form-wide"><span>Delivery / pickup note</span><input name="notes" maxlength="5000"></label>
+        <label class="order-save-address order-delivery-field"><input name="save_address" type="checkbox"> Save this delivery address</label>
+        <p id="save-address-hint" class="hint order-form-wide order-delivery-field" hidden>Enter city and state to save this address. They remain optional for the order.</p>
+      </div>
+      <div class="dialog-actions"><button class="btn" type="button" data-next-order-step="2">Continue to products</button></div>
+    </section>
+
+    <section class="order-form-step" data-order-step="2" hidden>
+      <div class="order-selected-products">
+        <h3>Selected products</h3>
+        <div id="draft-order-items" class="draft-order-items"></div>
+      </div>
+      <div class="order-product-toolbar">
+        <label class="field order-product-search-field"><span>Search inventory</span>
+          <input id="order-product-search" type="search" placeholder="Search product name, SKU or barcode" autocomplete="off">
+        </label>
+        <div class="order-product-toolbar-actions">
+          <button class="icon-btn order-product-tool-btn" id="order-product-search-btn" type="button" aria-label="Search products" title="Search">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"/>
+              <path d="M20 20l-3.5-3.5"/>
+            </svg>
+          </button>
+          <button class="icon-btn order-product-tool-btn" id="order-product-focus-btn" type="button" aria-label="Focus search" title="Focus search">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+          <button class="icon-btn order-product-tool-btn" id="order-barcode-scan-btn" type="button" aria-label="Scan barcode" title="Scan barcode">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
+              <path d="M7 8v8M10 8v8M13 8v5M16 8v8"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <p id="order-product-results-hint" class="hint">Showing recent products. Use search to find more.</p>
+      <div id="order-product-results" class="order-product-results"></div>
+      <div class="dialog-actions"><button class="btn btn-ghost" type="button" data-prev-order-step="1">Back</button><button class="btn" type="button" data-next-order-step="3">Continue to shipping</button></div>
+    </section>
+
+    <section class="order-form-step" data-order-step="3" hidden>
+      <p id="order-shipping-skip-hint" class="hint" hidden>Courier shipping applies only to delivery orders. Continue to payment for local handover or pickup.</p>
+      <div id="order-shipping-panel" class="order-shipping-panel">
+        <div class="order-shipping-section">
+          <h3>Courier service</h3>
+          <div id="order-courier-options" class="order-courier-options" role="group" aria-label="Choose courier"></div>
+          <p id="order-courier-setup" class="hint order-courier-setup" hidden></p>
+        </div>
+        <div id="order-shipping-fields" class="order-shipping-fields" hidden>
+          <div class="order-form-grid">
+            <label class="field"><span>Service</span>
+              <select id="order-shipping-service" name="shipping_service">
+                <option value="SP">Speed Post (SP)</option>
+                <option value="BP">Business Parcel (BP)</option>
+                <option value="RL">Registered Letter (RL)</option>
+                <option value="RP">Registered Parcel (RP)</option>
+              </select>
+            </label>
+            <label class="field"><span>Parcel weight (kg) *</span><input id="order-shipping-weight" name="shipping_weight" type="number" min="0.001" max="500" step="0.001" value="0.5"></label>
+            <label class="field"><span>Length (cm)</span><input id="order-shipping-length" name="shipping_length" type="number" min="0.1" max="150" step="0.1" value="20"></label>
+            <label class="field"><span>Width (cm)</span><input id="order-shipping-width" name="shipping_width" type="number" min="0.1" max="150" step="0.1" value="15"></label>
+            <label class="field"><span>Height (cm)</span><input id="order-shipping-height" name="shipping_height" type="number" min="0.1" max="150" step="0.1" value="10"></label>
+            <label class="field"><span>Estimated delivery date</span><input id="order-shipping-eta" name="shipping_eta" type="date"></label>
+            <label class="field"><span>Delivery charge (₹)</span><input id="order-shipping-charge-preview" name="shipping_charge_preview" type="number" min="0" step="0.01" value="0"></label>
+          </div>
+          <div class="order-shipping-actions">
+            <button class="order-detail-action-chip" id="order-check-pincode-btn" type="button">
+              <span class="order-tool-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              </span>
+              <span class="order-tool-label">Check PIN</span>
+            </button>
+            <button class="order-detail-action-chip" id="order-check-tariff-btn" type="button">
+              <span class="order-tool-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1v22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+              </span>
+              <span class="order-tool-label">Get charge</span>
+            </button>
+          </div>
+          <p id="order-shipping-status" class="hint" aria-live="polite"></p>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-prev-order-step="2">Back</button>
+        <button class="btn" type="button" data-next-order-step="4">Continue to payment</button>
+      </div>
+    </section>
+
+    <section class="order-form-step" data-order-step="4" hidden>
+      <div class="order-payment-toolbar">
+        <button class="order-detail-action-chip" id="order-send-update-toggle" type="button" aria-pressed="false" title="Send customer update after saving">
+          <span class="order-tool-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          </span>
+          <span class="order-tool-label">Customer update</span>
+        </button>
+        <span id="order-send-update-hint" class="hint">Off · enable to open update after save</span>
+      </div>
+      <div id="order-price-summary" class="order-price-summary"></div>
+      <div class="order-form-grid">
+        <label class="field"><span>Discount</span><input name="discount_amount" type="number" min="0" step="0.01" value="0"></label>
+        <label class="field"><span>Delivery charge</span><input name="shipping_charge" type="number" min="0" step="0.01" value="0"></label>
+        <label class="field"><span>Additional charge</span><input name="additional_charge" type="number" min="0" step="0.01" value="0"></label>
+        <label class="field"><span>Payment method</span><select name="payment_method">
+          <option value="cash">Cash</option><option value="upi">UPI</option><option value="bank_transfer">Bank transfer</option>
+          <option value="online">Online payment</option><option value="cod">Cash on delivery</option><option value="other">Other</option>
+        </select></label>
+        <label class="field"><span>Amount received now</span><input name="initial_payment" type="number" min="0" step="0.01" value="0"></label>
+        <label class="field"><span>Payment reference</span><input name="transaction_reference" maxlength="150"></label>
+      </div>
+      <p class="hint">Delivery charge is filled from the shipping step. COD is not counted as paid until collection is recorded.</p>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-prev-order-step="3">Back</button>
+        <button class="btn btn-ghost" type="button" id="save-order-draft-btn">Save as draft</button>
+        <button class="btn" type="submit">Confirm order</button>
+      </div>
+    </section>
+  </form>
+</dialog>
+
+<dialog id="order-detail-dialog" class="order-dialog order-detail-dialog">
+  <div class="dialog-heading">
+    <div><h2 id="order-detail-title">Order</h2><p class="hint" id="order-detail-subtitle"></p></div>
+    <button class="icon-button" type="button" data-close-order-dialog="order-detail-dialog" aria-label="Close">×</button>
+  </div>
+  <div id="order-detail-alert" class="alert" hidden></div>
+  <div id="order-detail-content"></div>
+</dialog>
+
+<dialog id="order-barcode-dialog" class="order-dialog">
+  <form id="order-barcode-form">
+    <div class="dialog-heading">
+      <div><h2>Scan barcode</h2><p class="hint">Focus the field, then scan or type a barcode to add the product.</p></div>
+      <button class="icon-button" type="button" data-close-order-dialog="order-barcode-dialog" aria-label="Close">×</button>
+    </div>
+    <div id="order-barcode-alert" class="alert" hidden></div>
+    <label class="field"><span>Barcode</span>
+      <input id="order-barcode-input" name="barcode" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+    </label>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" data-close-order-dialog="order-barcode-dialog">Close</button>
+      <button class="btn" type="submit">Add product</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="customer-update-dialog" class="order-dialog">
+  <form id="customer-update-form">
+    <div class="dialog-heading"><div><h2 id="customer-update-title">Send Customer Update</h2><p class="hint" id="customer-update-subtitle">One confirmation sends through all selected channels.</p></div>
+      <button class="icon-button" type="button" data-close-order-dialog="customer-update-dialog" aria-label="Close">×</button></div>
+    <div id="customer-update-alert" class="alert" hidden></div>
+    <p id="update-destinations" class="hint"></p>
+    <label class="field" id="customer-update-message-field"><span id="customer-update-message-label">Message preview</span><textarea name="message" rows="8" maxlength="5000" required></textarea></label>
+    <label class="bulk-personalise-option" id="bulk-personalise-option" hidden>
+      <input name="personalise" type="checkbox" checked>
+      Send a personalised status message for each selected order
+    </label>
+    <div class="update-channel-options">
+      <label><input name="channels" type="checkbox" value="whatsapp" disabled> WhatsApp <span id="whatsapp-channel-state" class="hint"></span></label>
+      <a href="{{ url_for('whatsapp') }}" class="text-button">Set up WhatsApp</a>
+      <label><input name="channels" type="checkbox" value="email" disabled> Email <span id="email-channel-state" class="hint"></span></label>
+    </div>
+    <div class="dialog-actions"><button class="btn btn-ghost" type="button" data-close-order-dialog="customer-update-dialog">Cancel</button><button class="btn" type="submit" id="customer-update-submit">Confirm &amp; send</button></div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/pincode-directory.js') }}"></script><script src="{{ url_for('static', filename='js/pages/orders.js') }}"></script>{% endblock %}

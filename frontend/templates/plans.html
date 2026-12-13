@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "_macros.html" import alert %}
+{% block content %}
+<div class="plans-page">
+  <h1>Choose a plan</h1>
+  <p class="sub">Step 3 of 3 · Pick a plan to continue. Trials are available on eligible plans.</p>
+  {{ alert() }}
+  <div id="plans" class="plans" aria-live="polite"><p class="hint">Loading plans…</p></div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/pages/plans.js') }}"></script>{% endblock %}

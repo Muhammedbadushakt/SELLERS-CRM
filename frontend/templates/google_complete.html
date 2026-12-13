@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_macros.html" import field, store_type_select, store_details, alert %}
+{% block content %}
+<div class="card">
+  <h1>Almost there</h1>
+  <p class="sub">Signed in with Google. Add your phone number and store to finish.</p>
+  {{ alert() }}
+  <form id="google-form" novalidate>
+    {{ field("name", "Your name", autocomplete="name") }}
+    {{ field("email", "Email (from Google)", type="email", readonly=True, required=False) }}
+    {{ field("number", "Mobile number", type="tel", autocomplete="tel", placeholder="98765 43210") }}
+    <div class="row">
+      {{ field("store_name", "Store name") }}
+      {{ store_type_select() }}
+    </div>
+    {{ store_details() }}
+    <button class="btn btn-block" type="submit">Create account</button>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/pages/google_complete.js') }}"></script>{% endblock %}

@@ -1,0 +1,49 @@
+{# Reusable form pieces. Error text is filled in by api.js via [data-error-for]. #}
+
+{% macro field(name, label, type="text", required=true, autocomplete=None, placeholder="", hint=None, readonly=False, value="") -%}
+<div class="field">
+  <label for="{{ name }}">{{ label }}{% if not required %} <span class="opt">(optional)</span>{% endif %}</label>
+  <input id="{{ name }}" name="{{ name }}" type="{{ type }}"
+         {% if required %}required{% endif %}
+         {% if readonly %}readonly{% endif %}
+         {% if autocomplete %}autocomplete="{{ autocomplete }}"{% endif %}
+         {% if placeholder %}placeholder="{{ placeholder }}"{% endif %}
+         {% if value %}value="{{ value }}"{% endif %}>
+  {% if hint %}<span class="hint">{{ hint }}</span>{% endif %}
+  <span class="field-error" data-error-for="{{ name }}"></span>
+</div>
+{%- endmacro %}
+
+{% macro store_type_select() -%}
+<div class="field">
+  <label for="store_type_id">Store type</label>
+  <select id="store_type_id" name="store_type_id" required>
+    <option value="">Loading…</option>
+  </select>
+  <span class="field-error" data-error-for="store_type_id"></span>
+</div>
+{%- endmacro %}
+
+{% macro store_details() -%}
+<details>
+  <summary>Store details <span class="opt hint">(optional now, required before adding products)</span></summary>
+  <div style="display:grid; gap:14px">
+    {{ field("store_address", "Store address", required=False, autocomplete="street-address") }}
+    <div class="row">
+      {{ field("owner_name", "Owner name", required=False) }}
+      {{ field("contact_number", "Contact number", type="tel", required=False, autocomplete="tel") }}
+    </div>
+  </div>
+</details>
+{%- endmacro %}
+
+{% macro alert() -%}
+<div id="alert" class="alert" role="alert" hidden></div>
+{%- endmacro %}
+
+{% macro google_block(label="or") -%}
+<div data-google>
+  <div class="divider">{{ label }}</div>
+  <div id="google-btn" style="display:flex; justify-content:center; margin-top:14px"></div>
+</div>
+{%- endmacro %}

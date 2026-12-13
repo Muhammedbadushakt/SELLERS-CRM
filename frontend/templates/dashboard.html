@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import field, alert %}
+{% block content %}
+<div class="dashboard-page">
+  <h1>Dashboard</h1>
+  <p class="sub">Protected page: you need a valid access token to see this.</p>
+  {{ alert() }}
+
+  <div class="card">
+    <h2>Account</h2>
+    <dl class="kv" id="account"><dt>Loading…</dt><dd></dd></dl>
+  </div>
+
+  <div class="card" id="setup-card" hidden>
+    <h2>Store setup</h2>
+    <p class="hint" id="setup-hint"></p>
+    <form id="setup-form" novalidate>
+      {{ field("address", "Store address", autocomplete="street-address") }}
+      <div class="row">
+        {{ field("owner_name", "Owner name") }}
+        {{ field("contact_number", "Contact number", type="tel") }}
+      </div>
+      <button class="btn" type="submit">Save store details</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Session tools</h2>
+    <p class="hint">Useful while testing the token flow.</p>
+    <div style="display:flex; gap:10px; flex-wrap:wrap">
+      <button class="btn btn-ghost btn-small" id="refresh-btn" type="button">Refresh access token</button>
+      <button class="btn btn-ghost btn-small" id="expire-btn" type="button">Corrupt access token (test auto-refresh)</button>
+    </div>
+    <p class="mono" id="token-info" style="margin-top:12px; word-break:break-all"></p>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/pages/dashboard.js') }}"></script>{% endblock %}

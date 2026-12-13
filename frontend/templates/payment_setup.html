@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import field, alert %}
+{% block content %}
+<div class="card">
+  <h1>Payment setup</h1>
+  <p class="sub">Confirm your contact details. The payment gateway comes in the next step.</p>
+  {{ alert() }}
+  <form id="payment-form" novalidate>
+    <div class="field">
+      <label for="plan_id">Plan</label>
+      <select id="plan_id" name="plan_id" required><option value="">Loading…</option></select>
+      <span class="field-error" data-error-for="plan_id"></span>
+    </div>
+    {{ field("email", "Billing email", type="email", autocomplete="email") }}
+    {{ field("phone", "Billing phone", type="tel", autocomplete="tel") }}
+    <button class="btn btn-block" type="submit">Continue</button>
+  </form>
+  <div id="result" hidden>
+    <h2>Saved</h2>
+    <dl class="kv" id="result-list"></dl>
+    <p class="hint" style="margin-top:12px">Next: payment gateway (not built yet).</p>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/pages/payment_setup.js') }}"></script>{% endblock %}

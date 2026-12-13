@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="whatsapp-page" data-protected-page hidden>
+  <header class="section-heading">
+    <div>
+      <p class="eyebrow">SELLER AUTOMATION</p>
+      <h1>WhatsApp intake</h1>
+      <p class="sub">Create product, customer, order, and shipment drafts by messaging your connected business number.</p>
+    </div>
+    <a class="btn btn-ghost" href="{{ url_for('dashboard') }}">Dashboard</a>
+  </header>
+  <div id="whatsapp-alert" class="alert" role="status" hidden></div>
+  <section class="whatsapp-status-panel">
+    <h2>Connection status</h2>
+    <p id="whatsapp-status-copy" class="hint">Loading configuration…</p>
+    <dl id="whatsapp-status-details" class="kv"></dl>
+    <button class="btn btn-small btn-ghost" id="whatsapp-refresh-btn" type="button">Refresh status</button>
+  </section>
+  <section class="whatsapp-guide">
+    <h2>Start a conversation</h2>
+    <p>Message the Meta business number from the verified phone on your seller account. Begin with one of these commands, then send fields as <code>Field: value</code>. Reply <code>CONFIRM</code> to save or <code>CANCEL</code> to discard.</p>
+    <div class="whatsapp-guide-grid">
+      <article><h3>Add product</h3><pre>Add product
+Name: Blue cotton kurti
+Category: Women's Clothing
+Price: 599
+Stock: 25
+Description: Blue cotton kurti</pre><p class="hint">Use an existing store category. Variations can be sent as <code>Variation: Size=S:5, M:10</code>.</p></article>
+      <article><h3>Add customer</h3><pre>Add customer
+Name: Customer name
+Phone: +919876543210
+Email: customer@example.com
+Address: Street address</pre></article>
+      <article><h3>Add order</h3><pre>Add order
+Customer name: Customer name
+Customer phone: +919876543210
+Item: SKU-123 x 2
+Address: Street address
+City: Kochi
+State: Kerala
+Pincode: 682001</pre></article>
+      <article><h3>Prepare shipment</h3><pre>Add shipment
+Order: ORD-0001-AB12CD34
+Provider: India Post
+Weight: 0.5</pre><p class="hint">This saves a shipment draft only; it does not book the carrier.</p></article>
+    </div>
+    <p class="alert alert-info">AI extraction is deferred. WhatsApp images/documents are not imported because durable image storage is not configured. The supplied India Post integration does not support label generation, and DTDC still requires its partner API contract.</p>
+    <h3>Run the message worker</h3>
+    <p class="hint">The webhook only queues incoming messages. Run this command continuously in a separate backend process to handle and send replies:</p>
+    <pre>python -m flask --app run whatsapp-worker</pre>
+    <p class="hint">Configure the Meta Cloud API callback URL shown above, subscribe to <code>messages</code>, and set its verify token and app secret in the backend environment.</p>
+  </section>
+  <section class="whatsapp-drafts-panel">
+    <div class="section-heading">
+      <div><h2>Recent WhatsApp drafts</h2><p class="hint">Pending drafts expire after seven days.</p></div>
+      <button class="btn btn-small btn-ghost" id="whatsapp-load-drafts-btn" type="button">Refresh drafts</button>
+    </div>
+    <div class="table-wrap">
+      <table class="inventory-table">
+        <thead><tr><th>Draft</th><th>Type</th><th>Status</th><th>Details</th><th>Created</th></tr></thead>
+        <tbody id="whatsapp-drafts-body"><tr><td colspan="5">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/pages/whatsapp.js') }}"></script>
+{% endblock %}
