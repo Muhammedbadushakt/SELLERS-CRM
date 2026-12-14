@@ -47,7 +47,8 @@
   var statuses = [
     ["", "All"], ["new", "New"],
     ["packed", "Packed"], ["shipped", "Shipped"],
-    ["delivered", "Delivered"], ["needs_attention", "Needs Attention"], ["cancelled_returned", "Cancelled / Returned"]
+    ["delivered", "Delivered"], ["failed", "Failed"], ["cancelled", "Cancelled"],
+    ["needs_attention", "Needs Attention"], ["cancelled_returned", "Cancelled / Returned"]
   ];
 
   function el(tag, className, value) {
@@ -176,6 +177,8 @@
       ["Shipped", summary.shipped, "shipped"],
       ["Processed", summary.processed, "processed"],
       ["Returned", summary.returned, "returned"],
+      ["Cancelled", summary.cancelled, "cancelled"],
+      ["Failed", summary.failed, "failed"],
       ["Needs Attention", summary.needs_attention, "needs_attention"]
     ].forEach(function (metric) {
       var card = el("button", "order-summary-card");
