@@ -1,7 +1,9 @@
 """Store-scoped sales, expense, collection, and performance reporting."""
 import csv
+import base64
 import io
 import json
+import re
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -25,6 +27,7 @@ from app.models import (
     Store,
     Subscription,
 )
+from app.utils.payment_setup import validate_payment_setup
 
 sales_bp = Blueprint("sales", __name__, url_prefix="/sales")
 EXPENSE_CATEGORIES = {
@@ -597,6 +600,132 @@ def sales_dashboard():
         summary=current,
         comparison=comparison,
     )
+
+
+@sales_bp.route("/payments", methods=["GET"])
+@jwt_required()
+def payment_management_queue():
+    store = _store()
+    if not store:
+        return _error("Store not found", 404)
+    access = _access(store)
+    if not access["sales_enabled"]:
+        return jsonify(error="Payment management is available with an active paid plan.", access=access), 403
+    orders = (
+        Order.query.options(selectinload(Order.payments), selectinload(Order.customer))
+        .filter(Order.store_id == store.id, Order.status.notin_(tuple(EXCLUDED_SALES_STATUSES)))
+        .order_by(Order.created_at.asc())
+        .limit(2000)
+        .all()
+    )
+    rows = []
+    for order in orders:
+        if (order.payment_method or "").casefold() == "cod":
+            continue
+        paid, refunded = _completed_payment_totals(order)
+        effective_paid = max(Decimal("0"), paid - refunded)
+        due = max(Decimal("0"), Decimal(order.total_amount or 0) - effective_paid)
+        if due <= 0:
+            continue
+        customer = order.customer
+        rows.append({
+            "id": order.id,
+            "order_number": order.order_number,
+            "customer_name": (customer.name if customer else None) or order.shipping_name or "Customer",
+            "email": (customer.email if customer else None) or order.shipping_email,
+            "phone": (customer.phone if customer else None) or order.shipping_phone,
+            "order_status": (order.status or "new").casefold(),
+            "delivered_unpaid": (order.status or "").casefold() == "delivered",
+            "payment_method": order.payment_method or "unknown",
+            "amount_due": str(due.quantize(Decimal("0.01"))),
+            "total_amount": str(Decimal(order.total_amount or 0).quantize(Decimal("0.01"))),
+            "currency": order.currency or "INR",
+            "email_available": bool((customer.email if customer else None) or order.shipping_email),
+            "whatsapp_available": bool((customer.phone if customer else None) or order.shipping_phone),
+            "opted_out": bool(customer and customer.order_updates_opt_out),
+            "created_at": order.created_at.isoformat() if order.created_at else None,
+        })
+    rows.sort(key=lambda row: (not row["delivered_unpaid"], row["created_at"] or "", row["order_number"]))
+    return jsonify(
+        orders=rows,
+        count=len(rows),
+        total_due=str(sum((Decimal(row["amount_due"]) for row in rows), Decimal("0")).quantize(Decimal("0.01"))),
+        delivered_unpaid_count=sum(1 for row in rows if row["delivered_unpaid"]),
+        payment_account_details=store.payment_account_details or "",
+        payment_qr_image=store.payment_qr_image,
+        payment_request_message=store.payment_request_message or "",
+        store_name=store.name,
+    )
+
+
+@sales_bp.route("/payments/settings", methods=["PATCH"])
+@jwt_required()
+def update_payment_collection_settings():
+    store = _store()
+    if not store:
+        return _error("Store not found", 404)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data:
+        return _error("Provide payment collection settings to update")
+    allowed = {"payment_account_details", "payment_qr_image", "payment_request_message"}
+    unknown = set(data) - allowed
+    if unknown:
+        return _error("Unsupported payment setting(s): " + ", ".join(sorted(unknown)))
+    try:
+        values = validate_payment_setup(data, existing_image=store.payment_qr_image)
+    except ValueError as exc:
+        return _error(str(exc))
+    for key in data:
+        setattr(store, key, values[key])
+    db.session.commit()
+    return jsonify(message="Payment collection settings saved")
+
+
+@sales_bp.route("/payments/<int:order_id>/request", methods=["POST"])
+@jwt_required()
+def send_payment_request(order_id):
+    store = _store()
+    order = Order.query.options(selectinload(Order.payments), selectinload(Order.customer)).filter_by(
+        id=order_id, store_id=store.id if store else -1,
+    ).first()
+    if not order:
+        return _error("Order not found", 404)
+    if (order.status or "").casefold() in EXCLUDED_SALES_STATUSES:
+        return _error("Payment requests are not available for cancelled or failed orders", 409)
+    if (order.payment_method or "").casefold() == "cod":
+        return _error("COD balances are collected through courier settlement", 409)
+    paid, refunded = _completed_payment_totals(order)
+    due = max(Decimal("0"), Decimal(order.total_amount or 0) - max(Decimal("0"), paid - refunded))
+    if due <= 0:
+        return _error("This order has no remaining payment balance", 409)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _error("A payment request object is required")
+    channels = data.get("channels")
+    if not isinstance(channels, list) or not channels or any(channel not in ("email", "whatsapp") for channel in channels):
+        return _error("Select email, WhatsApp, or both")
+    channels = list(dict.fromkeys(channels))
+    message = data.get("message")
+    key = data.get("idempotency_key")
+    if not isinstance(message, str) or not message.strip() or len(message) > 5000:
+        return _error("Payment request message must be between 1 and 5000 characters")
+    if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,80}", key):
+        return _error("A valid payment request key is required")
+    customer = order.customer
+    if customer and customer.order_updates_opt_out:
+        return _error("This customer has opted out of order messages", 409)
+    message = message.strip()
+    if store.payment_account_details and store.payment_account_details not in message:
+        message += "\n\nPayment details:\n" + store.payment_account_details
+    attachment = None
+    if store.payment_qr_image:
+        match = re.fullmatch(r"data:(image/(png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})", store.payment_qr_image)
+        if match:
+            mime, subtype, encoded = match.groups()
+            attachment = (base64.b64decode(encoded), "payment-qr." + ("jpg" if subtype == "jpeg" else subtype), "image", subtype)
+    from app.routes.orders import _send_updates
+    results = _send_updates(order, store, channels, message, key, int(get_jwt_identity()), attachment=attachment, subject_prefix="payment request")
+    return jsonify(results=results, message="Payment request processed")
 
 
 @sales_bp.route("/expenses", methods=["GET", "POST"])

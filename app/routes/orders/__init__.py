@@ -1740,16 +1740,16 @@ def message_preview(order_id):
     )
 
 
-def _send_email(recipient, subject, body, store_name):
+def _send_email(recipient, subject, body, store_name, attachment=None):
     from app.services.order_email import send_order_update_email
-    return send_order_update_email(recipient, subject, body, store_name)
+    return send_order_update_email(recipient, subject, body, store_name, attachment=attachment)
 
 
-def _send_updates(order, store, channels, message, idempotency_key, seller_id, retry_of=None):
+def _send_updates(order, store, channels, message, idempotency_key, seller_id, retry_of=None, attachment=None, subject_prefix=None):
     output = []
     for channel in channels:
-        recipient = (order.customer.email if order.customer else order.shipping_email) if channel == "email" else (
-            order.customer.phone if order.customer else order.shipping_phone
+        recipient = ((order.customer.email if order.customer else None) or order.shipping_email) if channel == "email" else (
+            (order.customer.phone if order.customer else None) or order.shipping_phone
         )
         channel_key = f"{idempotency_key}:{channel}"
         existing = CustomerCommunication.query.filter_by(
@@ -1798,9 +1798,10 @@ def _send_updates(order, store, channels, message, idempotency_key, seller_id, r
         elif channel == "email":
             ok, reason = _send_email(
                 recipient,
-                f"{store.name} order update · {order.order_number}",
+                f"{store.name} {subject_prefix or 'order update'} · {order.order_number}",
                 message,
                 store.name,
+                attachment=attachment,
             )
             record.sending_status = "sent" if ok else "failed"
             record.delivery_status = "unknown" if ok else "failed"

@@ -9,6 +9,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from app.extensions import db, limiter
 from app.models import Seller, Store, StoreType, Subscription, User
+from app.utils.payment_setup import validate_payment_setup
 
 settings_bp = Blueprint("settings", __name__, url_prefix="/settings")
 
@@ -52,6 +53,9 @@ def _settings_payload(seller, store):
             "timezone": store.timezone or "Asia/Kolkata",
             "owner_name": store.owner_name or "",
             "contact_number": store.contact_number or "",
+            "payment_account_details": store.payment_account_details or "",
+            "payment_qr_image": store.payment_qr_image,
+            "payment_request_message": store.payment_request_message or "",
         },
         "store_types": [
             {"id": row.id, "name": row.name}
@@ -131,9 +135,15 @@ def settings_dashboard():
         else:
             errors["contact_number"] = "Enter a valid contact number"
 
+    try:
+        payment_setup = validate_payment_setup(data, existing_image=store.payment_qr_image)
+    except ValueError as exc:
+        errors["payment_account_details"] = str(exc)
+
     allowed_fields = {
         "name", "store_name", "store_type_id", "timezone",
         "address", "owner_name", "contact_number",
+        "payment_account_details", "payment_qr_image", "payment_request_message",
     }
     unknown_fields = set(data) - allowed_fields
     if unknown_fields:
@@ -157,6 +167,9 @@ def settings_dashboard():
         store.owner_name = data["owner_name"].strip() or None
     if contact_number is not None:
         store.contact_number = normalized_contact
+    for key, value in payment_setup.items():
+        if key in data:
+            setattr(store, key, value)
 
     db.session.commit()
     return jsonify(message="Settings updated", **_settings_payload(seller, store))
@@ -220,6 +233,11 @@ def create_store():
     if errors:
         return jsonify(errors=errors), 400
 
+    try:
+        payment_setup = validate_payment_setup(data)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
     store = Store(
         seller_id=seller.id,
         name=name.strip(),
@@ -228,6 +246,7 @@ def create_store():
         address=(address or "").strip() or None,
         owner_name=(owner_name or "").strip() or None,
         contact_number=normalized_contact,
+        **payment_setup,
     )
     db.session.add(store)
     db.session.commit()
@@ -242,6 +261,9 @@ def create_store():
             "timezone": store.timezone or "Asia/Kolkata",
             "owner_name": store.owner_name or "",
             "contact_number": store.contact_number or "",
+            "payment_account_details": store.payment_account_details or "",
+            "payment_qr_image": store.payment_qr_image,
+            "payment_request_message": store.payment_request_message or "",
         },
     ), 201
 

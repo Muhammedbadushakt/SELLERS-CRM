@@ -1470,6 +1470,35 @@ dl.kv dd { margin: 0; word-break: break-word; }
 .collection-summary article > strong { font-size: 1.1rem; }
 .outstanding-orders { display: grid; margin-top: 12px; }
 .outstanding-order > div { display: grid; gap: 3px; }
+.sales-payment-management { border: 1px solid var(--border); box-shadow: var(--shadow); }
+.payment-followup-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin: 4px 0 18px; padding: 14px 16px; border-radius: 10px; background: var(--surface-2, var(--surface)); }
+.payment-followup-summary strong { color: var(--text); font-size: 1.45rem; }
+.payment-followup-summary span { color: var(--muted); }
+.payment-followup-summary .payment-delivered-count { color: var(--danger); font-weight: 700; }
+.payment-followup-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, .8fr); align-items: start; gap: 18px; }
+.payment-followup-orders { display: grid; gap: 10px; }
+.payment-followup-card { min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
+.payment-followup-card.is-delivered-unpaid { border-color: color-mix(in srgb, var(--danger) 48%, var(--border)); box-shadow: inset 3px 0 0 var(--danger); }
+.payment-followup-heading, .payment-followup-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.payment-followup-identity { display: grid; gap: 3px; min-width: 0; }
+.payment-followup-identity strong, .payment-followup-amount { color: var(--text); }
+.payment-followup-contact { margin: 8px 0; overflow-wrap: anywhere; }
+.payment-collection-settings { padding: 15px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
+.payment-collection-settings h3 { margin: 0 0 8px; }
+.payment-collection-settings textarea { width: 100%; resize: vertical; }
+.payment-channel-options { display: flex; flex-wrap: wrap; gap: 12px; margin: 4px 0 12px; }
+.payment-channel-options label { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.payment-account-summary { display: grid; justify-items: start; gap: 8px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); }
+.payment-account-text { margin: 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.payment-account-qr { display: block; width: min(220px, 100%); max-height: 220px; object-fit: contain; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.signup-advanced { margin: 16px 0; padding: 12px; border: 1px solid var(--border); border-radius: 9px; color: var(--text); }
+.signup-advanced summary { cursor: pointer; font-weight: 650; }
+.signup-advanced[open] summary { margin-bottom: 10px; }
+.signup-advanced > .hint { margin: 6px 0 12px; }
+.settings-payment-advanced { margin: 15px 0; }
+@media (max-width: 850px) {
+  .payment-followup-layout { grid-template-columns: minmax(0, 1fr); }
+}
 .expense-actions { white-space: nowrap; }
 .expense-actions .text-button { padding: 3px 5px; }
 .danger-text { color: var(--danger); }
@@ -1485,6 +1514,7 @@ dl.kv dd { margin: 0; word-break: break-word; }
 .payment-status-badge { background: var(--ok-bg); color: var(--ok); }
 .order-status-cancelled, .order-status-failed, .order-status-delivery-issue, .order-status-returned { background: var(--danger-bg); color: var(--danger); }
 .order-status-draft, .order-status-cod-not-collected, .order-status-partially-paid, .order-status-refund-pending { background: #fff2cc; color: #8a5a00; }
+.order-status-delivered { background: var(--danger-bg); color: var(--danger); }
 .order-steps { display: flex; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
 .order-steps li { flex: 1; padding: 7px 9px; text-align: center; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); font-size: .84rem; }
 .order-steps li.step-active { border-color: var(--primary); color: var(--primary); font-weight: 700; }

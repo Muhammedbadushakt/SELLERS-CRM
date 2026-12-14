@@ -108,6 +108,13 @@
         <label class="field"><span>Store contact phone</span><input name="contact_number" type="tel" autocomplete="tel"><small class="field-error" data-error-for="contact_number"></small></label>
       </div>
       <label class="field"><span>Reporting timezone</span><input name="timezone" maxlength="64" required placeholder="Asia/Kolkata" list="settings-timezones" autocomplete="off"><datalist id="settings-timezones"></datalist><small class="hint">Use an IANA timezone, e.g. Asia/Kolkata, Europe/London, or America/New_York.</small><small class="field-error" data-error-for="timezone"></small></label>
+      <details class="signup-advanced settings-payment-advanced">
+        <summary>Advanced: payment collection</summary>
+        <label class="field"><span>Payment account / UPI details</span><textarea name="payment_account_details" rows="3" maxlength="4000" placeholder="UPI ID, account holder, bank name, or payment instructions"></textarea></label>
+        <label class="field"><span>Payment QR code image</span><input id="settings-payment-qr-file" name="payment_qr_file" type="file" accept="image/png,image/jpeg,image/webp"><small class="hint">PNG, JPEG, or WebP, up to 1 MB.</small></label>
+        <div class="settings-payment-qr-preview" id="settings-payment-qr-preview" hidden><img id="settings-payment-qr-image" alt="Saved payment QR code"><button class="btn btn-small btn-ghost" id="settings-payment-qr-remove" type="button">Remove QR code</button></div>
+        <label class="field"><span>Default payment request message</span><textarea name="payment_request_message" rows="4" maxlength="2000" placeholder="Hi {customer_name}, payment of {amount_due} for order {order_number} is pending. {payment_details}"></textarea><small class="hint">Fields: {customer_name}, {order_number}, {amount_due}, {store_name}, {payment_details}.</small></label>
+      </details>
       <button class="btn" type="submit">Save store settings</button>
     </form>
   </div>

@@ -14,6 +14,13 @@
       {{ store_type_select() }}
     </div>
     {{ store_details() }}
+    <details class="signup-advanced">
+      <summary>Advanced: payment collection setup (optional)</summary>
+      <p class="hint">Add payment instructions or your QR code now. You can change these later in Sales settings.</p>
+      <label class="field"><span>Payment account / UPI details</span><textarea name="payment_account_details" rows="3" maxlength="4000" placeholder="UPI ID, account holder, bank name, or payment instructions"></textarea></label>
+      <label class="field"><span>Payment QR code image</span><input id="payment-qr-file" type="file" accept="image/png,image/jpeg,image/webp"><small class="hint">PNG, JPEG, or WebP, up to 1 MB.</small></label>
+      <label class="field"><span>Payment request message</span><textarea name="payment_request_message" rows="4" maxlength="2000" placeholder="Hi {customer_name}, payment of {amount_due} for order {order_number} is pending. {payment_details}"></textarea><small class="hint">Available fields: {customer_name}, {order_number}, {amount_due}, {store_name}, {payment_details}.</small></label>
+    </details>
     <button class="btn btn-block" type="submit">Create account</button>
   </form>
 </div>

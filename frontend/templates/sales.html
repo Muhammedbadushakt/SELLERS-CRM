@@ -45,6 +45,45 @@
       <p class="hint" id="profit-method-note"></p>
     </section>
 
+    <section class="orders-panel sales-payment-management" aria-labelledby="sales-payment-title">
+      <div class="section-heading"><div><p class="eyebrow">PAYMENT FOLLOW-UP</p><h2 id="sales-payment-title">Unpaid customer payments</h2>
+        <p class="hint">Delivered orders with a remaining balance appear first so you can follow up promptly.</p></div>
+        <button class="btn btn-small btn-ghost" type="button" id="payment-queue-refresh">Refresh list</button>
+      </div>
+      <div id="sales-payments-alert" class="alert" role="status" hidden></div>
+      <div class="payment-followup-summary"><strong id="payment-followup-total">₹0.00</strong><span id="payment-followup-count">0 orders need follow-up</span><span id="payment-delivered-count" class="payment-delivered-count">0 delivered and unpaid</span></div>
+      <div class="collection-summary">
+        <article><span>COD waiting for settlement</span><strong id="cod-pending-value">—</strong></article>
+        <article><span>Refunds pending / completed</span><strong id="refund-status-value">—</strong></article>
+        <article><span>Courier settlements</span><strong id="settlement-value">Not tracked</strong></article>
+      </div>
+      <p class="hint" id="settlement-note"></p>
+      <div class="payment-followup-layout">
+        <div>
+          <div id="payment-followup-orders" class="payment-followup-orders" aria-live="polite"></div>
+          <p class="hint" id="payment-followup-empty" hidden>No unpaid customer balances right now.</p>
+        </div>
+        <aside class="payment-collection-settings">
+          <h3>Payment request message</h3>
+          <p class="hint">Personalize each message with fields in braces. Your payment instructions are added automatically; the QR image is attached to email requests.</p>
+          <label class="field"><span>Message template</span><textarea id="payment-request-template" rows="7" maxlength="2000"></textarea></label>
+          <p class="hint">Fields: {customer_name}, {order_number}, {amount_due}, {store_name}, {payment_details}.</p>
+          <label class="field"><span>Send using</span></label>
+          <div class="payment-channel-options">
+            <label><input type="checkbox" id="payment-channel-email" checked> Email</label>
+            <label><input type="checkbox" id="payment-channel-whatsapp" checked> WhatsApp</label>
+          </div>
+          <button class="btn btn-small" id="save-payment-request-template" type="button">Save message</button>
+          <div class="payment-account-summary">
+            <h3>Customer payment details</h3>
+            <p id="payment-account-details-preview" class="payment-account-text">No payment account details saved.</p>
+            <img id="payment-account-qr-preview" class="payment-account-qr" alt="Seller payment QR code" hidden>
+            <a class="text-button" href="{{ url_for('settings') }}#store">Set up account details or QR code</a>
+          </div>
+        </aside>
+      </div>
+    </section>
+
     <div class="sales-overview-layout">
     <section class="orders-panel sales-performance-panel" aria-labelledby="sales-performance-title">
       <div class="section-heading">
@@ -89,21 +128,6 @@
       </div>
       <div id="product-performance-rows" class="product-performance-list" aria-live="polite"></div>
       <p class="hint" id="product-sales-empty" hidden>No product sales recorded in this period.</p>
-    </section>
-
-    <section class="orders-panel collection-panel">
-      <div class="section-heading"><div><h2>Money to collect &amp; refunds</h2>
-        <p class="hint">Outstanding customer balances use completed payments and refunds. COD is kept separate.</p></div>
-        <a class="btn btn-small btn-ghost" href="{{ url_for('orders') }}">View orders</a>
-      </div>
-      <div class="collection-summary">
-        <article><span>Customer payments pending</span><strong id="customer-pending-value">—</strong></article>
-        <article><span>COD not collected</span><strong id="cod-pending-value">—</strong></article>
-        <article><span>Refunds pending / completed</span><strong id="refund-status-value">—</strong></article>
-        <article><span>Courier settlements</span><strong id="settlement-value">Not tracked</strong></article>
-      </div>
-      <div id="outstanding-orders" class="outstanding-orders"></div>
-      <p class="hint" id="settlement-note"></p>
     </section>
 
     <section class="orders-panel" id="expense-history">

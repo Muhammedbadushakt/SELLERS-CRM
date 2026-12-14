@@ -7,6 +7,27 @@
   var storeForm = App.$("#store-settings-form");
   var passwordForm = App.$("#password-settings-form");
   var protectedPage = document.querySelector("[data-protected-page]");
+  var pendingPaymentQr = undefined;
+
+  function showPaymentQr(source) {
+    var preview = App.$("#settings-payment-qr-preview");
+    var image = App.$("#settings-payment-qr-image");
+    image.src = source || "";
+    preview.hidden = !source;
+  }
+
+  function readPaymentQr(file) {
+    if (!file) return Promise.resolve(null);
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 1024 * 1024) {
+      return Promise.reject(new Error("Choose a PNG, JPEG, or WebP payment QR image under 1 MB."));
+    }
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(reader.result); };
+      reader.onerror = function () { reject(new Error("Could not read the selected payment QR image.")); };
+      reader.readAsDataURL(file);
+    });
+  }
 
   function iconSvg(paths) {
     var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -137,6 +158,10 @@
     storeForm.elements.owner_name.value = store.owner_name || "";
     storeForm.elements.contact_number.value = store.contact_number || "";
     storeForm.elements.timezone.value = store.timezone || "Asia/Kolkata";
+    storeForm.elements.payment_account_details.value = store.payment_account_details || "";
+    storeForm.elements.payment_request_message.value = store.payment_request_message || "";
+    pendingPaymentQr = undefined;
+    showPaymentQr(store.payment_qr_image);
     populateStoreTypes(result.data.store_types, store.type_id);
     populateTimezones(store.timezone || "Asia/Kolkata");
   }
@@ -319,17 +344,25 @@
     App.clearFieldErrors(storeForm);
     App.hideAlert(alertEl);
     App.withBusy(storeForm, async function () {
+      if (storeForm.elements["payment_qr_file"].files[0]) {
+        try { pendingPaymentQr = await readPaymentQr(storeForm.elements["payment_qr_file"].files[0]); }
+        catch (error) { App.showAlert(alertEl, "error", error.message); return; }
+      }
+      var body = {
+        store_name: storeForm.elements.store_name.value.trim(),
+        store_type_id: storeForm.elements.store_type_id.value,
+        address: storeForm.elements.address.value.trim(),
+        owner_name: storeForm.elements.owner_name.value.trim(),
+        contact_number: storeForm.elements.contact_number.value.trim(),
+        timezone: storeForm.elements.timezone.value.trim(),
+        payment_account_details: storeForm.elements.payment_account_details.value.trim(),
+        payment_request_message: storeForm.elements.payment_request_message.value.trim()
+      };
+      if (pendingPaymentQr !== undefined) body.payment_qr_image = pendingPaymentQr;
       var response = await App.request("/settings/", {
         method: "PATCH",
         auth: true,
-        body: {
-          store_name: storeForm.elements.store_name.value.trim(),
-          store_type_id: storeForm.elements.store_type_id.value,
-          address: storeForm.elements.address.value.trim(),
-          owner_name: storeForm.elements.owner_name.value.trim(),
-          contact_number: storeForm.elements.contact_number.value.trim(),
-          timezone: storeForm.elements.timezone.value.trim()
-        }
+        body: body
       });
       if (!response.ok) {
         showFormError(storeForm, response);
@@ -337,7 +370,21 @@
       }
       App.showAlert(alertEl, "ok", "Store settings saved.");
       storeForm.elements.timezone.value = response.data.store.timezone;
+      pendingPaymentQr = undefined;
+      storeForm.elements.payment_qr_file.value = "";
+      showPaymentQr(response.data.store.payment_qr_image);
     });
+  });
+
+  App.$("#settings-payment-qr-file").addEventListener("change", async function (event) {
+    if (!event.currentTarget.files[0]) return;
+    try { pendingPaymentQr = await readPaymentQr(event.currentTarget.files[0]); showPaymentQr(pendingPaymentQr); }
+    catch (error) { event.currentTarget.value = ""; App.showAlert(alertEl, "error", error.message); }
+  });
+  App.$("#settings-payment-qr-remove").addEventListener("click", function () {
+    pendingPaymentQr = "";
+    App.$("#settings-payment-qr-file").value = "";
+    showPaymentQr("");
   });
 
   passwordForm.addEventListener("submit", function (event) {

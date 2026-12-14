@@ -20,6 +20,7 @@ from app.extensions import db, limiter
 from app.models import (
     Seller, User, Store, StoreType, ResetOtp
 )
+from app.utils.payment_setup import validate_payment_setup
 from app.services.email import send_email_otp
 from app.services.sms import send_sms_otp
 
@@ -265,6 +266,10 @@ def register():
     address = (data.get("store_address") or "").strip() or None
     owner_name = (data.get("owner_name") or "").strip() or None
     contact_number = normalize_phone(data.get("contact_number")) if data.get("contact_number") else None
+    try:
+        payment_setup = validate_payment_setup(data)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
 
     errors = {}
     if not name:
@@ -304,6 +309,7 @@ def register():
             address=address,
             owner_name=owner_name,
             contact_number=contact_number,
+            **payment_setup,
         ))
         db.session.commit()
     except Exception:
@@ -557,6 +563,11 @@ def google_complete():
     owner_name = (data.get("owner_name") or "").strip() or None
     contact_number = normalize_phone(data.get("contact_number")) if data.get("contact_number") else None
 
+    try:
+        payment_setup = validate_payment_setup(data)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
     errors = {}
     if not name:
         errors["name"] = "Name is required"
@@ -595,6 +606,7 @@ def google_complete():
             address=address,
             owner_name=owner_name,
             contact_number=contact_number,
+            **payment_setup,
         ))
         db.session.commit()
     except Exception:

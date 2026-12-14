@@ -111,6 +111,9 @@ class Store(db.Model):
 
     address = db.Column(db.Text, nullable=True)
     timezone = db.Column(db.String(64), nullable=False, default="Asia/Kolkata", server_default="Asia/Kolkata")
+    payment_account_details = db.Column(db.Text, nullable=True)
+    payment_qr_image = db.Column(db.Text, nullable=True)
+    payment_request_message = db.Column(db.String(2000), nullable=True)
 
     # Optional at signup, required before adding products / orders
     owner_name = db.Column(db.String(100), nullable=True)

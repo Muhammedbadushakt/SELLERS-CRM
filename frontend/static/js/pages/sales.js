@@ -7,6 +7,9 @@
   var selectedRange;
   var editingExpense = null;
   var lastSummary = null;
+  var paymentOrders = [];
+  var paymentStoreName = "Our store";
+  var paymentAccountDetails = "";
 
   function element(tag, className, value) {
     var node = document.createElement(tag);
@@ -273,6 +276,112 @@
     }
   }
 
+  function paymentTemplate() {
+    return App.$("#payment-request-template").value.trim() ||
+      "Hi {customer_name}, there is a remaining payment of {amount_due} for order {order_number}. Please complete it at your earliest convenience. Thank you, {store_name}.";
+  }
+
+  function renderPaymentMessage(order) {
+    var values = {
+      customer_name: order.customer_name || "Customer",
+      order_number: order.order_number,
+      amount_due: money(order.amount_due),
+      store_name: paymentStoreName,
+      payment_details: paymentAccountDetails || "Please contact us for payment details."
+    };
+    return paymentTemplate().replace(/\{([a-z_]+)\}/gi, function (match, key) {
+      return Object.prototype.hasOwnProperty.call(values, key.toLowerCase()) ? values[key.toLowerCase()] : match;
+    });
+  }
+
+  function renderPaymentQueue() {
+    var container = App.$("#payment-followup-orders");
+    container.replaceChildren();
+    App.$("#payment-followup-empty").hidden = paymentOrders.length > 0;
+    paymentOrders.forEach(function (order) {
+      var card = element("article", "payment-followup-card" + (order.delivered_unpaid ? " is-delivered-unpaid" : ""));
+      var heading = element("div", "payment-followup-heading");
+      var identity = element("div", "payment-followup-identity");
+      identity.appendChild(element("strong", "", order.customer_name));
+      identity.appendChild(element("span", "hint", order.order_number + " · " + order.payment_method.replace(/_/g, " ")));
+      var badge = element("span", "order-status-badge " + (order.delivered_unpaid ? "order-status-delivered" : "order-status-partially-paid"), order.delivered_unpaid ? "Delivered · unpaid" : order.order_status.replace(/_/g, " "));
+      heading.append(identity, badge);
+      card.appendChild(heading);
+      var contact = [order.email || "No email", order.phone || "No phone"].join(" · ");
+      card.appendChild(element("p", "hint payment-followup-contact", contact));
+      var footer = element("div", "payment-followup-footer");
+      footer.appendChild(element("strong", "payment-followup-amount", money(order.amount_due) + " due"));
+      var send = element("button", "btn btn-small", "Send payment request");
+      send.type = "button";
+      send.disabled = order.opted_out || (!order.email_available && !order.whatsapp_available);
+      if (order.opted_out) send.title = "Customer has opted out of order messages";
+      send.addEventListener("click", function () { sendPaymentRequest(order, send); });
+      footer.appendChild(send);
+      card.appendChild(footer);
+      container.appendChild(card);
+    });
+  }
+
+  async function loadPaymentQueue() {
+    var result = await App.request("/sales/payments", { auth: true });
+    if (!result.ok) {
+      App.showAlert(App.$("#sales-payments-alert"), "error", (result.data && result.data.error) || "Could not load payment follow-ups.");
+      return;
+    }
+    paymentOrders = result.data.orders || [];
+    paymentStoreName = result.data.store_name || "Our store";
+    paymentAccountDetails = result.data.payment_account_details || "";
+    if (!App.$("#payment-request-template").value.trim()) {
+      App.$("#payment-request-template").value = result.data.payment_request_message || paymentTemplate();
+    }
+    App.$("#payment-followup-total").textContent = money(result.data.total_due);
+    App.$("#payment-followup-count").textContent = result.data.count + " unpaid customer order" + (result.data.count === 1 ? "" : "s");
+    App.$("#payment-delivered-count").textContent = result.data.delivered_unpaid_count + " delivered and unpaid";
+    App.$("#payment-account-details-preview").textContent = paymentAccountDetails || "No payment account details saved.";
+    var qr = App.$("#payment-account-qr-preview");
+    qr.src = result.data.payment_qr_image || "";
+    qr.hidden = !result.data.payment_qr_image;
+    renderPaymentQueue();
+  }
+
+  async function savePaymentTemplate() {
+    var response = await App.request("/sales/payments/settings", {
+      method: "PATCH", auth: true,
+      body: { payment_request_message: App.$("#payment-request-template").value.trim() }
+    });
+    if (!response.ok) {
+      App.showAlert(App.$("#sales-payments-alert"), "error", (response.data && response.data.error) || "Could not save the payment message.");
+      return;
+    }
+    App.showAlert(App.$("#sales-payments-alert"), "ok", "Payment request message saved.");
+  }
+
+  async function sendPaymentRequest(order, button) {
+    var channels = [];
+    if (App.$("#payment-channel-email").checked && order.email_available) channels.push("email");
+    if (App.$("#payment-channel-whatsapp").checked && order.whatsapp_available) channels.push("whatsapp");
+    if (!channels.length) {
+      App.showAlert(App.$("#sales-payments-alert"), "error", "Select a channel available for this customer.");
+      return;
+    }
+    button.disabled = true;
+    var requestKey = "payment-request:" + order.id + ":" + Date.now() + ":" + Math.random().toString(36).slice(2, 10);
+    var result = await App.request("/sales/payments/" + order.id + "/request", {
+      method: "POST", auth: true,
+      body: { message: renderPaymentMessage(order), channels: channels, idempotency_key: requestKey }
+    });
+    button.disabled = false;
+    if (!result.ok) {
+      App.showAlert(App.$("#sales-payments-alert"), "error", (result.data && result.data.error) || "Could not send the payment request.");
+      return;
+    }
+    var results = result.data.results || [];
+    var sent = results.filter(function (row) { return row.sending_status === "sent"; }).length;
+    var queued = results.filter(function (row) { return row.sending_status === "queued"; }).length;
+    var failed = results.filter(function (row) { return row.sending_status === "failed"; }).length;
+    App.showAlert(App.$("#sales-payments-alert"), failed ? "error" : "ok", "Payment request for " + order.order_number + ": " + sent + " sent, " + queued + " queued, " + failed + " failed.");
+  }
+
   function renderSummary(data) {
     lastSummary = data;
     var period = data.period;
@@ -320,8 +429,6 @@
     renderBreakdown("#sales-payment-breakdown", data.summary.sales_by_payment_method, true);
     renderBreakdown("#sales-delivery-breakdown", data.summary.sales_by_delivery_method, true);
     renderProducts(data.summary.product_performance);
-    renderOutstanding(data.summary.outstanding_orders);
-    setMetric("customer-pending-value", money(data.summary.customer_payments_pending));
     setMetric("cod-pending-value", money(data.summary.cod_pending));
     setMetric("refund-status-value", money(data.summary.pending_refunds) + " pending · " +
       money(data.summary.completed_refunds) + " completed");
@@ -402,7 +509,7 @@
     App.$("#sales-locked").hidden = true;
     App.$("#sales-content").hidden = false;
     renderSummary(result.data);
-    await loadExpenses();
+    await Promise.all([loadExpenses(), loadPaymentQueue()]);
   }
 
   function openExpense(expense) {
@@ -539,6 +646,8 @@
     App.$("#expense-dialog").addEventListener("click", function (event) {
       if (event.target === this) this.close();
     });
+    App.$("#payment-queue-refresh").addEventListener("click", loadPaymentQueue);
+    App.$("#save-payment-request-template").addEventListener("click", savePaymentTemplate);
   }
 
   async function init() {
