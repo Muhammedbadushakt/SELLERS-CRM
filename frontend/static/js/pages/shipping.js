@@ -170,6 +170,33 @@
     return card;
   }
 
+  async function loadReadyToShip() {
+    var result = await App.request("/order/?status=packed&per_page=100", { auth: true });
+    if (!result.ok) { error(alertEl, result); return; }
+    var orders = result.data.orders || [];
+    var list = App.$("#ready-to-ship-list"); list.replaceChildren();
+    orders.forEach(function (order) {
+      var card = node("article", "shipment-card");
+      var head = node("div", "shipment-card-head");
+      var info = node("div"); info.appendChild(node("strong", "", order.order_number + " ? " + ((order.customer || {}).name || "Customer")));
+      info.appendChild(node("p", "hint", [order.shipping && order.shipping.address, order.shipping && order.shipping.city, order.shipping && order.shipping.pincode].filter(Boolean).join(", ")));
+      head.appendChild(info); head.appendChild(node("span", "order-status-badge", "Packed")); card.appendChild(head);
+      var action = node("button", "btn btn-small", "Confirm shipment handoff"); action.type = "button";
+      action.addEventListener("click", async function () {
+        if (!window.confirm("Confirm that " + order.order_number + " has been handed to the courier? This moves the order to Shipped and queues the customer update.")) return;
+        var updated = await App.request("/order/" + order.id + "/status", { method: "POST", auth: true, body: { status: "shipped" } });
+        if (!updated.ok) { error(alertEl, updated); return; }
+        App.showAlert(alertEl, "ok", order.order_number + " marked shipped. Customer update queued in Customer Notify.");
+        await loadReadyToShip();
+      });
+      card.appendChild(action); list.appendChild(card);
+    });
+    App.$("#ready-to-ship-count").textContent = orders.length + " packed orders awaiting shipment";
+    App.$("#ready-to-ship-empty").hidden = orders.length > 0;
+    var requested = new URLSearchParams(window.location.search).get("order_id");
+    if (requested) { var requestedCard = Array.from(list.children).find(function (card) { return card.textContent.includes(orders.find(function (o) { return String(o.id) === requested; })?.order_number || "\u0000"); }); if (requestedCard) requestedCard.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  }
+
   async function loadShipments() {
     var result = await App.request("/shipping/", { auth: true });
     if (!result.ok) {
@@ -177,6 +204,7 @@
       return;
     }
     shipments = result.data.shipments || [];
+    await loadReadyToShip();
     createProviderCards(result.data.providers);
     var list = App.$("#shipment-list");
     list.replaceChildren();
@@ -249,7 +277,9 @@
     }
     root.hidden = false;
     if (!account.data.store) {
+      App.$(".shipping-provider-panel").hidden = true;
       App.$("#shipment-draft-form").hidden = true;
+      App.$("#ready-to-ship-list").closest(".shipping-provider-panel").hidden = true;
       App.$("#shipment-count").textContent = "No store is connected to this account.";
       App.$("#shipping-store-notice").hidden = false;
       return;

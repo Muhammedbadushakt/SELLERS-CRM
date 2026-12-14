@@ -9,6 +9,7 @@
   var rows = [];
   var selectedOrderIds = new Set();
   var products = [];
+  var productSearchSequence = 0;
   var selectedItems = [];
   var selectedCustomer = null;
   var currentOrder = null;
@@ -17,6 +18,7 @@
   var totalPages = 1;
   var searchTimer = null;
   var customerTimer = null;
+  var productTimer = null;
   var viewMode = "table";
   var shippingProviders = [];
   var postalDirectory = PincodeDirectory.createClient();
@@ -27,16 +29,15 @@
   var draftShipping = {
     provider: "",
     service: "SP",
-    weight: "0.5",
-    length: "20",
-    width: "15",
-    height: "10",
+    weight: "",
+    length: "",
+    width: "",
+    height: "",
     charge: "0",
     eta: "",
     pincodeChecked: false,
     tariffChecked: false
   };
-  var sendUpdateAfterCreate = false;
   try {
     var savedView = localStorage.getItem("orders_view_mode");
     if (savedView === "table" || savedView === "grid") viewMode = savedView;
@@ -44,8 +45,8 @@
   var numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
   var currency = new Intl.NumberFormat(undefined, { style: "currency", currency: "INR", maximumFractionDigits: 2 });
   var statuses = [
-    ["", "All"], ["new", "New"], ["confirmed", "Confirmed"], ["processing", "Processing"],
-    ["ready_to_pack", "Ready to Pack"], ["packed", "Packed"], ["shipped", "Shipped"],
+    ["", "All"], ["new", "New"],
+    ["packed", "Packed"], ["shipped", "Shipped"],
     ["delivered", "Delivered"], ["needs_attention", "Needs Attention"], ["cancelled_returned", "Cancelled / Returned"]
   ];
 
@@ -83,7 +84,7 @@
   }
 
   function display(value) {
-    return value === undefined || value === null || value === "" ? "—" : String(value);
+    return value === undefined || value === null || value === "" ? "â€”" : String(value);
   }
 
   function money(value) {
@@ -92,9 +93,9 @@
   }
 
   function date(value) {
-    if (!value) return "—";
+    if (!value) return "â€”";
     var parsed = new Date(value);
-    return Number.isNaN(parsed.getTime()) ? "—" : parsed.toLocaleString();
+    return Number.isNaN(parsed.getTime()) ? "â€”" : parsed.toLocaleString();
   }
 
   function query(values) {
@@ -200,9 +201,22 @@
     return button;
   }
 
+  function repeatOrderAction(order) {
+    var button = el("button", "order-repeat-icon");
+    button.type = "button";
+    button.dataset.action = "repeat";
+    button.dataset.orderId = order.id;
+    button.title = "Repeat order " + order.order_number;
+    button.setAttribute("aria-label", button.title);
+    button.appendChild(iconSvg([
+      "M17 1l4 4-4 4", "M3 11V9a4 4 0 0 1 4-4h14", "M7 23l-4-4 4-4", "M21 13v2a4 4 0 0 1-4 4H3"
+    ]));
+    return button;
+  }
+
   function itemSummary(order) {
     return (order.items || []).map(function (item) {
-      return item.product_name + (item.variation ? " (" + item.variation + ")" : "") + " × " + item.quantity;
+      return item.product_name + (item.variation ? " (" + item.variation + ")" : "") + " Ã— " + item.quantity;
     }).join(", ");
   }
 
@@ -255,6 +269,7 @@
     var actions = el("td", "order-row-actions");
     actions.appendChild(action("View", "view", order.id));
     actions.appendChild(action("Update", "status", order.id));
+    actions.appendChild(repeatOrderAction(order));
     actions.appendChild(orderListToolButtons(order));
     actions.appendChild(orderSelectControl(order));
     row.appendChild(actions);
@@ -297,6 +312,7 @@
     var actions = el("div", "order-card-actions");
     actions.appendChild(action("View", "view", order.id));
     actions.appendChild(action("Update", "status", order.id));
+    actions.appendChild(repeatOrderAction(order));
     actions.appendChild(orderListToolButtons(order));
     card.appendChild(actions);
     return card;
@@ -394,15 +410,8 @@
     ["thank-you", "Thank-you card", [
       "M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
     ]],
-    ["message", "Send customer update", [
-      "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
-    ]],
     ["creative", "Create card / poster", [
       "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
-    ]],
-    ["invoice", "Print invoice", [
-      "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z",
-      "M14 2v6h6", "M16 13H8", "M16 17H8", "M10 9H8"
     ]],
     ["shipping-label", "Print shipping label", [
       "M5 12h14", "M12 5l7 7-7 7"
@@ -478,8 +487,9 @@
     var ids = selectedOrderIdList(selectedOrder);
     if (!ids.length) return;
 
-    if (tool === "message") {
-      openCustomerUpdate(ids);
+    if (tool === "shipping-label") {
+      if (ids.length === 1) openDocument(Number(ids[0]), "shipping-label");
+      else showNotice("error", "Open one order at a time to print its shipping label.");
       return;
     }
 
@@ -513,10 +523,6 @@
     selectPage.disabled = !rows.length;
     var count = selectedOrderIds.size;
     App.$("#order-selection-count").textContent = count + " selected";
-    App.$("#bulk-send-update-btn").disabled = count === 0;
-    App.$("#bulk-send-update-btn").textContent = count > 1
-      ? "Send update to selected (" + count + ")"
-      : "Send update to selected";
     var exportBtn = App.$("#export-orders-btn");
     var exportLabel = count ? "Export selected (" + count + ")" : "Export orders";
     exportBtn.setAttribute("aria-label", exportLabel);
@@ -546,68 +552,12 @@
     currentPage = page.page || 1;
     totalPages = page.pages || 1;
     var searchTerm = App.$("#order-search-input").value.trim();
-    App.$("#orders-count").textContent = numberFormat.format(page.total || 0) + " orders" + (searchTerm ? " matching “" + searchTerm + "”" : "");
+    App.$("#orders-count").textContent = numberFormat.format(page.total || 0) + " orders" + (searchTerm ? " matching â€œ" + searchTerm + "â€" : "");
     App.$("#orders-page-info").textContent = "Page " + currentPage + " of " + totalPages;
     App.$("#orders-prev").disabled = currentPage <= 1;
     App.$("#orders-next").disabled = currentPage >= totalPages;
     renderSummary(result.data.summary || {});
     buildStatusNav(result.data.summary || {});
-    loadReadyToPack();
-  }
-
-  function renderChecklist(order, container) {
-    var list = el("div", "packing-task-list");
-    (order.packing_checklist || []).forEach(function (task) {
-      var label = el("label", "packing-task");
-      var checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.checked = Boolean(task.completed);
-      checkbox.dataset.taskKey = task.task_key;
-      checkbox.addEventListener("change", async function () {
-        var result = await App.request("/order/" + order.id + "/packing-checklist", {
-          method: "PATCH", auth: true,
-          body: { task_key: task.task_key, completed: checkbox.checked }
-        });
-        if (!result.ok) {
-          checkbox.checked = !checkbox.checked;
-          showError(App.$("#order-detail-alert"), result);
-          return;
-        }
-        currentOrder = result.data.order;
-      });
-      label.appendChild(checkbox);
-      label.appendChild(el("span", "", task.label));
-      list.appendChild(label);
-    });
-    container.appendChild(list);
-  }
-
-  async function loadReadyToPack() {
-    var result = await App.request("/order/?status=ready_to_pack&per_page=50", { auth: true });
-    if (!result.ok) {
-      showError(alertEl, result);
-      return;
-    }
-    var container = App.$("#ready-pack-list");
-    container.replaceChildren();
-    (result.data.orders || []).forEach(function (order) {
-      var card = el("article", "ready-pack-card");
-      var head = el("div", "ready-pack-heading");
-      var name = el("button", "order-number-button", order.order_number + " · " + (order.customer.name || "Customer"));
-      name.type = "button";
-      name.dataset.action = "view";
-      name.dataset.orderId = order.id;
-      head.appendChild(name);
-      head.appendChild(el("span", "hint", order.items.map(function (item) {
-        return item.product_name + (item.variation ? " (" + item.variation + ")" : "") + " × " + item.quantity;
-      }).join(", ")));
-      card.appendChild(head);
-      renderChecklist(order, card);
-      var button = action("Open order and pack", "view", order.id);
-      card.appendChild(button);
-      container.appendChild(card);
-    });
-    if (!result.data.orders || !result.data.orders.length) container.appendChild(el("div", "empty-state", "No orders are ready to pack."));
   }
 
   function addInfoGrid(title, pairs, parent) {
@@ -652,7 +602,7 @@
   function renderDetail(order) {
     currentOrder = order;
     App.$("#order-detail-title").textContent = order.order_number;
-    App.$("#order-detail-subtitle").textContent = order.customer.name + " · " + date(order.created_at);
+    App.$("#order-detail-subtitle").textContent = order.customer.name + " Â· " + date(order.created_at);
     var content = App.$("#order-detail-content");
     content.replaceChildren();
 
@@ -665,9 +615,6 @@
 
     var actions = el("div", "order-detail-action-icons");
     renderToolButtons(actions, "orderTool", order);
-    actions.appendChild(detailActionChip("Packing slip", "packing-slip", order.id, [
-      "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2v6h6", "M9 15h6"
-    ]));
     actions.appendChild(detailActionChip("Repeat", "repeat", order.id, [
       "M17 1l4 4-4 4", "M3 11V9a4 4 0 0 1 4-4h14", "M7 23l-4-4 4-4", "M21 13v2a4 4 0 0 1-4 4H3"
     ]));
@@ -677,7 +624,7 @@
     meta.appendChild(detailChip("Customer", order.customer.name || "Unknown", [
       "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2", "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"
     ]));
-    meta.appendChild(detailChip("Phone", order.customer.phone || "—", [
+    meta.appendChild(detailChip("Phone", order.customer.phone || "â€”", [
       "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"
     ]));
     meta.appendChild(detailChip("Delivery", statusLabel(order.delivery_method), [
@@ -703,8 +650,8 @@
     (order.items || []).forEach(function (item) {
       var row = el("li", "order-detail-item");
       var copy = el("div", "order-detail-item-copy");
-      copy.appendChild(el("strong", "", item.product_name + (item.variation ? " · " + item.variation : "")));
-      copy.appendChild(el("span", "hint", "Qty " + item.quantity + " · " + money(item.unit_price) + " each"));
+      copy.appendChild(el("strong", "", item.product_name + (item.variation ? " Â· " + item.variation : "")));
+      copy.appendChild(el("span", "hint", "Qty " + item.quantity + " Â· " + money(item.unit_price) + " each"));
       row.appendChild(copy);
       row.appendChild(el("span", "order-detail-item-total", money(item.line_total)));
       itemsList.appendChild(row);
@@ -713,38 +660,21 @@
     essentials.appendChild(itemsSection);
 
     var progress = el("section", "order-detail-section");
-    progress.appendChild(el("h3", "", "Update status"));
-    var statusForm = document.createElement("form");
-    statusForm.className = "update-order-status-form";
-    var statusSelect = document.createElement("select");
-    ORDER_STATUS_CHOICES.forEach(function (entry) {
-      var option = el("option", "", entry[1]);
-      option.value = entry[0];
-      option.selected = entry[0] === order.status;
-      statusSelect.appendChild(option);
-    });
-    statusSelect.name = "status";
-    statusForm.appendChild(statusSelect);
-    statusForm.appendChild(el("button", "btn btn-small", "Update status"));
-    statusForm.addEventListener("submit", async function (event) {
-      event.preventDefault();
-      var result = await App.request("/order/" + order.id + "/status", {
-        method: "POST", auth: true, body: { status: statusSelect.value }
-      });
-      if (!result.ok) { showError(App.$("#order-detail-alert"), result); return; }
-      await openOrder(order.id, false);
-      await loadOrders();
-      showNotice("ok", "Order status updated. Choose Send Customer Update separately if needed.");
-    });
-    progress.appendChild(statusForm);
-    essentials.appendChild(progress);
-
-    if (order.status === "ready_to_pack" || order.status === "packed") {
-      var packing = el("section", "order-detail-section");
-      packing.appendChild(el("h3", "", "Packing checklist"));
-      renderChecklist(order, packing);
-      essentials.appendChild(packing);
+    progress.appendChild(el("h3", "", "Next step"));
+    var nextStep = order.status === "ready_to_pack" ? ["/packing?order_id=" + order.id, "Continue to packing"]
+      : order.status === "packed" ? ["/shipping?order_id=" + order.id, "Continue to shipping"]
+      : ["", ""];
+    if (nextStep[0]) {
+      var advance = el("a", "btn btn-small", nextStep[1]);
+      advance.href = nextStep[0];
+      progress.appendChild(advance);
+      progress.appendChild(el("p", "hint", order.status === "ready_to_pack"
+        ? "Review and confirm the order in Packing to move it to Packed."
+        : "Confirm courier handoff in Shipping to move the order to Shipped."));
+    } else {
+      progress.appendChild(el("p", "hint", "Order status: " + String(order.status || "").replace(/_/g, " ") + ". Status changes are confirmed in the Packing or Shipping page."));
     }
+    essentials.appendChild(progress);
 
     content.appendChild(essentials);
 
@@ -778,7 +708,7 @@
     var payments = el("section", "order-detail-section");
     payments.appendChild(el("h3", "", "Payment history"));
     (order.payments || []).forEach(function (payment) {
-      payments.appendChild(el("p", "history-row", date(payment.payment_date) + " · " + payment.kind + " · " + money(payment.amount) + " · " + payment.payment_method + " · " + payment.status));
+      payments.appendChild(el("p", "history-row", date(payment.payment_date) + " Â· " + payment.kind + " Â· " + money(payment.amount) + " Â· " + payment.payment_method + " Â· " + payment.status));
     });
     if (!order.payments || !order.payments.length) payments.appendChild(el("p", "hint", "No payment records. COD is not counted as collected."));
     var payForm = document.createElement("form");
@@ -811,7 +741,7 @@
         checkbox.dataset.orderItemId = item.id;
         checkbox.setAttribute("aria-label", "Return " + item.product_name);
         row.appendChild(checkbox);
-        row.appendChild(el("span", "", item.product_name + (item.variation ? " · " + item.variation : "") + " · Remaining " + item.returnable_quantity));
+        row.appendChild(el("span", "", item.product_name + (item.variation ? " Â· " + item.variation : "") + " Â· Remaining " + item.returnable_quantity));
         var quantity = document.createElement("input");
         quantity.type = "number";
         quantity.min = "1";
@@ -869,8 +799,8 @@
       });
       returnsSection.appendChild(returnForm);
       (order.returns || []).forEach(function (returnRecord) {
-        returnsSection.appendChild(el("p", "history-row", date(returnRecord.created_at) + " · " + (returnRecord.items || []).map(function (item) {
-          return item.product_name + " × " + item.quantity + " (" + statusLabel(item.disposition) + ")";
+        returnsSection.appendChild(el("p", "history-row", date(returnRecord.created_at) + " Â· " + (returnRecord.items || []).map(function (item) {
+          return item.product_name + " Ã— " + item.quantity + " (" + statusLabel(item.disposition) + ")";
         }).join(", ")));
       });
       more.appendChild(returnsSection);
@@ -879,7 +809,7 @@
     var historySection = el("section", "order-detail-section");
     historySection.appendChild(el("h3", "", "Status history"));
     (order.status_history || []).forEach(function (entry) {
-      historySection.appendChild(el("p", "history-row", date(entry.changed_at) + " · " + statusLabel(entry.previous_status || "created") + " → " + statusLabel(entry.new_status) + (entry.notes ? " · " + entry.notes : "")));
+      historySection.appendChild(el("p", "history-row", date(entry.changed_at) + " Â· " + statusLabel(entry.previous_status || "created") + " â†’ " + statusLabel(entry.new_status) + (entry.notes ? " Â· " + entry.notes : "")));
     });
     if (!order.status_history || !order.status_history.length) {
       historySection.appendChild(el("p", "hint", "No status changes recorded yet."));
@@ -890,9 +820,9 @@
     shipmentSection.appendChild(el("h3", "", "Shipping"));
     if (order.shipments && order.shipments.length) {
       order.shipments.forEach(function (shipment) {
-        shipmentSection.appendChild(el("p", "", (shipment.courier_name || shipment.provider) + " · " + (shipment.tracking_number || "No AWB recorded") + " · " + statusLabel(shipment.booking_status) + " · " + statusLabel(shipment.tracking_status)));
+        shipmentSection.appendChild(el("p", "", (shipment.courier_name || shipment.provider) + " Â· " + (shipment.tracking_number || "No AWB recorded") + " Â· " + statusLabel(shipment.booking_status) + " Â· " + statusLabel(shipment.tracking_status)));
         (shipment.tracking_events || []).forEach(function (event) {
-          shipmentSection.appendChild(el("p", "history-row", date(event.occurred_at) + " · " + statusLabel(event.status) + " · " + (event.description || "") + " [" + event.source + "]"));
+          shipmentSection.appendChild(el("p", "history-row", date(event.occurred_at) + " Â· " + statusLabel(event.status) + " Â· " + (event.description || "") + " [" + event.source + "]"));
         });
       });
     } else {
@@ -906,20 +836,18 @@
     var communicationSection = el("section", "order-detail-section");
     communicationSection.appendChild(el("h3", "", "Customer updates"));
     (order.communications || []).forEach(function (comm) {
-      communicationSection.appendChild(el("p", "history-row", date(comm.initiated_at) + " · " + comm.channel + " · " + comm.sending_status + " · " + (comm.failure_reason || "")));
-      if (comm.sending_status === "failed") {
-        var retry = action("Retry " + comm.channel, "retry-message", order.id);
-        retry.dataset.communicationId = comm.id;
-        communicationSection.appendChild(retry);
-      }
+      communicationSection.appendChild(el("p", "history-row", date(comm.initiated_at) + " Â· " + comm.channel + " Â· " + comm.sending_status + " Â· " + (comm.failure_reason || "")));
     });
-    if (!order.communications || !order.communications.length) communicationSection.appendChild(el("p", "hint", "No customer updates have been sent."));
+    if (!order.communications || !order.communications.length) communicationSection.appendChild(el("p", "hint", "No customer updates are queued or sent."));
+    var notifyLink = el("a", "text-button", "Open Customer Notify");
+    notifyLink.href = "/customer-notify";
+    communicationSection.appendChild(notifyLink);
     more.appendChild(communicationSection);
 
     var history = el("section", "order-detail-section");
     history.appendChild(el("h3", "", "Order activity"));
     (order.activities || []).forEach(function (activity) {
-      history.appendChild(el("p", "history-row", date(activity.created_at) + " · " + activity.description));
+      history.appendChild(el("p", "history-row", date(activity.created_at) + " Â· " + activity.description));
     });
     if (!order.activities || !order.activities.length) history.appendChild(el("p", "hint", "No activity recorded yet."));
     more.appendChild(history);
@@ -938,12 +866,7 @@
     };
   }
 
-  var ORDER_STATUS_CHOICES = [
-    ["new", "New"], ["confirmed", "Confirmed"], ["processing", "Processing"],
-    ["ready_to_pack", "Ready to pack"], ["packed", "Packed"], ["shipped", "Shipped"],
-    ["out_for_delivery", "Out for delivery"], ["delivered", "Delivered"],
-    ["delivery_issue", "Delivery issue"], ["failed", "Failed"], ["cancelled", "Cancelled"], ["returned", "Returned"]
-  ];
+
 
   async function openOrder(orderId, showDialog) {
     var result = await App.request("/order/" + orderId, { auth: true });
@@ -952,30 +875,33 @@
     if (showDialog !== false) modal("order-detail-dialog", true);
   }
 
-  async function openDocument(orderId, type) {
+  async function openDocument(orderId, type, targetWindow) {
+    var documentWindow = targetWindow || window.open("about:blank", "_blank");
+    if (!documentWindow) {
+      showNotice("error", "Allow pop-ups to open and print this document.");
+      return;
+    }
+    documentWindow.document.title = "Preparing documentâ€¦";
     var result = await App.download("/order/" + orderId + "/documents/" + type);
-    if (!result.ok) { showError(alertEl, result); return; }
+    if (!result.ok) {
+      if (!documentWindow.closed) documentWindow.close();
+      showError(alertEl, result);
+      return;
+    }
     var url = URL.createObjectURL(result.blob);
-    window.open(url, "_blank", "noopener");
+    if (!documentWindow.closed) documentWindow.location.href = url;
     window.setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
   }
 
   async function handleOrderAction(button) {
     var orderId = Number(button.dataset.orderId);
     if (button.dataset.action === "view") await openOrder(orderId);
-    else if (button.dataset.action === "message") await openCustomerUpdate([orderId]);
-    else if (button.dataset.action === "packing-slip") {
-      await openDocument(orderId, button.dataset.action);
-    } else if (button.dataset.action === "repeat") {
+    else if (button.dataset.action === "repeat") {
       await repeatOrder(orderId);
     } else if (button.dataset.action === "status") {
       await openOrder(orderId);
       var select = App.$("#order-detail-content select[name=status]");
       if (select) select.focus();
-    } else if (button.dataset.action === "retry-message") {
-      var result = await App.request("/order/communications/" + button.dataset.communicationId + "/retry", { method: "POST", auth: true, body: {} });
-      if (!result.ok) showError(App.$("#order-detail-alert"), result);
-      else await openOrder(orderId, false);
     }
   }
 
@@ -983,45 +909,31 @@
     draftShipping = {
       provider: "",
       service: "SP",
-      weight: "0.5",
-      length: "20",
-      width: "15",
-      height: "10",
+      weight: "",
+      length: "",
+      width: "",
+      height: "",
       charge: "0",
       eta: "",
       pincodeChecked: false,
       tariffChecked: false
     };
-    sendUpdateAfterCreate = false;
     var chargePreview = App.$("#order-shipping-charge-preview");
     if (chargePreview) chargePreview.value = "0";
     var weight = App.$("#order-shipping-weight");
-    if (weight) weight.value = "0.5";
+    if (weight) weight.value = "";
     var length = App.$("#order-shipping-length");
-    if (length) length.value = "20";
+    if (length) length.value = "";
     var width = App.$("#order-shipping-width");
-    if (width) width.value = "15";
+    if (width) width.value = "";
     var height = App.$("#order-shipping-height");
-    if (height) height.value = "10";
+    if (height) height.value = "";
     var service = App.$("#order-shipping-service");
     if (service) service.value = "SP";
     var eta = App.$("#order-shipping-eta");
     if (eta) eta.value = "";
     var status = App.$("#order-shipping-status");
     if (status) status.textContent = "";
-    syncSendUpdateToggle();
-  }
-
-  function syncSendUpdateToggle() {
-    var button = App.$("#order-send-update-toggle");
-    var hint = App.$("#order-send-update-hint");
-    if (!button) return;
-    button.setAttribute("aria-pressed", sendUpdateAfterCreate ? "true" : "false");
-    if (hint) {
-      hint.textContent = sendUpdateAfterCreate
-        ? "On · customer update opens after save"
-        : "Off · enable to open update after save";
-    }
   }
 
   function syncPaymentShippingCharge() {
@@ -1063,7 +975,7 @@
       item.classList.toggle("step-active", Number(item.dataset.stepLabel) === step);
       item.classList.toggle("step-done", Number(item.dataset.stepLabel) < step);
     });
-    if (step === 2) {
+    if (step === 1) {
       renderDraftItems();
       loadProducts();
       window.setTimeout(focusOrderProductSearch, 40);
@@ -1071,7 +983,6 @@
     if (step === 3) prepareShippingStep();
     if (step === 4) {
       syncPaymentShippingCharge();
-      syncSendUpdateToggle();
       renderDraftItems();
     }
   }
@@ -1144,7 +1055,7 @@
     } else if (provider.status === "partially_configured") {
       setup.hidden = false;
       setup.innerHTML = provider.name +
-        " tools are partially available. <a href=\"/settings#courier-setup\">Review setup</a> · <a href=\"/shipping\">Shipping tools</a>";
+        " tools are partially available. <a href=\"/settings#courier-setup\">Review setup</a> Â· <a href=\"/shipping\">Shipping tools</a>";
     } else {
       setup.hidden = true;
       setup.textContent = "";
@@ -1184,13 +1095,51 @@
   }
 
   function readShippingFields() {
-    draftShipping.weight = App.$("#order-shipping-weight").value || "0.5";
+    draftShipping.weight = App.$("#order-shipping-weight").value || "";
     draftShipping.length = App.$("#order-shipping-length").value || "";
     draftShipping.width = App.$("#order-shipping-width").value || "";
     draftShipping.height = App.$("#order-shipping-height").value || "";
     draftShipping.service = App.$("#order-shipping-service").value || "SP";
     draftShipping.charge = App.$("#order-shipping-charge-preview").value || "0";
     draftShipping.eta = App.$("#order-shipping-eta").value || "";
+  }
+
+  function updateDraftParcelMeasurements() {
+    var totals = { weight: 0, length: 0, width: 0, height: 0 };
+    var complete = { weight: selectedItems.length > 0, length: selectedItems.length > 0,
+      width: selectedItems.length > 0, height: selectedItems.length > 0 };
+    selectedItems.forEach(function (item) {
+      var quantity = Math.max(1, Number(item.quantity) || 1);
+      var values = {
+        weight: Number(item.shipping_weight),
+        length: Number(item.shipping_length),
+        width: Number(item.shipping_width),
+        height: Number(item.shipping_height)
+      };
+      if (Number.isFinite(values.weight) && values.weight > 0) totals.weight += values.weight * quantity;
+      else complete.weight = false;
+      if (Number.isFinite(values.length) && values.length > 0) totals.length = Math.max(totals.length, values.length);
+      else complete.length = false;
+      if (Number.isFinite(values.width) && values.width > 0) totals.width = Math.max(totals.width, values.width);
+      else complete.width = false;
+      if (Number.isFinite(values.height) && values.height > 0) totals.height += values.height * quantity;
+      else complete.height = false;
+    });
+    draftShipping.weight = complete.weight ? totals.weight.toFixed(3) : "";
+    draftShipping.length = complete.length ? totals.length.toFixed(1) : "";
+    draftShipping.width = complete.width ? totals.width.toFixed(1) : "";
+    draftShipping.height = complete.height ? totals.height.toFixed(1) : "";
+    ["weight", "length", "width", "height"].forEach(function (key) {
+      var input = App.$("#order-shipping-" + key);
+      if (input) input.value = draftShipping[key];
+    });
+    var hint = App.$("#order-parcel-calculation-hint");
+    if (hint) {
+      var missing = Object.keys(complete).filter(function (key) { return !complete[key]; });
+      hint.textContent = missing.length
+        ? "Some products are missing " + missing.join(", ") + ". Add package measurements to those products or enter the parcel values here."
+        : "Weight is totaled from item quantities; length and width use the largest item, and heights are stacked. Adjust if needed.";
+    }
   }
 
   function extractTariffAmount(payload) {
@@ -1292,7 +1241,7 @@
         : "PIN codes must contain exactly 6 digits.");
       return;
     }
-    postalStatus("order-pincode-status", "loading", "Checking PIN code…");
+    postalStatus("order-pincode-status", "loading", "Checking PIN codeâ€¦");
     pincodeLookupTimer = window.setTimeout(lookupOrderPincodeDirectory, 350);
   }
 
@@ -1308,7 +1257,7 @@
     var button = App.$("#order-pincode-lookup-btn");
     button.hidden = true;
     button.disabled = true;
-    postalStatus("order-pincode-status", "loading", "Looking up this PIN code…");
+    postalStatus("order-pincode-status", "loading", "Looking up this PIN codeâ€¦");
     try {
       var result = await postalDirectory.pincode(pincode, { signal: request.signal });
       if (!postalRequestIsCurrent(request)) return;
@@ -1344,7 +1293,7 @@
       App.showAlert(App.$("#order-form-alert"), "error", "Enter a valid 6-digit destination PIN in customer details.");
       return;
     }
-    App.$("#order-shipping-status").textContent = "Checking delivery PIN…";
+    App.$("#order-shipping-status").textContent = "Checking delivery PINâ€¦";
     if (draftShipping.provider === "indiapost") {
       var result = await App.request("/shipping/indiapost/pincode", {
         method: "POST", auth: true, body: { pincode: pincode }
@@ -1368,7 +1317,7 @@
     draftShipping.pincodeChecked = true;
     var spot = location.data.location || {};
     App.hideAlert(App.$("#order-form-alert"));
-    App.$("#order-shipping-status").textContent = "PIN " + pincode + " · " +
+    App.$("#order-shipping-status").textContent = "PIN " + pincode + " Â· " +
       [spot.city || spot.district, spot.state].filter(Boolean).join(", ");
   }
 
@@ -1384,7 +1333,7 @@
       return;
     }
     var weightGrams = Math.max(1, Math.round(Number(draftShipping.weight || 0) * 1000));
-    App.$("#order-shipping-status").textContent = "Fetching India Post charge…";
+    App.$("#order-shipping-status").textContent = "Fetching India Post chargeâ€¦";
     var result = await App.request("/shipping/indiapost/tariff", {
       method: "POST", auth: true,
       body: {
@@ -1416,8 +1365,8 @@
       App.$("#order-shipping-eta").value = draftShipping.eta;
     }
     App.hideAlert(App.$("#order-form-alert"));
-    App.$("#order-shipping-status").textContent = "Estimated charge ₹" + draftShipping.charge +
-      (draftShipping.eta ? " · ETA " + draftShipping.eta : "");
+    App.$("#order-shipping-status").textContent = "Estimated charge â‚¹" + draftShipping.charge +
+      (draftShipping.eta ? " Â· ETA " + draftShipping.eta : "");
   }
 
   async function createShipmentDraftForOrder(orderId) {
@@ -1456,7 +1405,7 @@
       var button = el("button", "customer-picker-option");
       button.type = "button";
       button.appendChild(el("strong", "", customer.name));
-      button.appendChild(el("span", "hint", [customer.phone, customer.email].filter(Boolean).join(" · ")));
+      button.appendChild(el("span", "hint", [customer.phone, customer.email].filter(Boolean).join(" Â· ")));
       button.addEventListener("click", function () { selectCustomer(customer); });
       container.appendChild(button);
     });
@@ -1477,7 +1426,7 @@
     empty.value = "";
     select.appendChild(empty);
     (customer.addresses || []).forEach(function (address) {
-      var option = el("option", "", address.label + " · " + address.address_line + ", " + address.city);
+      var option = el("option", "", address.label + " Â· " + address.address_line + ", " + address.city);
       option.value = address.id;
       option.dataset.address = JSON.stringify(address);
       select.appendChild(option);
@@ -1522,8 +1471,14 @@
       product_id: product.id,
       variation_id: selectedVariation ? selectedVariation.id : null,
       product_name: product.name,
+      sku: selectedVariation ? selectedVariation.sku : product.sku,
+      barcode: selectedVariation ? selectedVariation.sku : product.sku,
       variation: selectedVariation ? selectedVariation.name + ": " + selectedVariation.value : null,
       unit_price: selectedVariation ? (selectedVariation.selling_price || product.selling_price) : product.selling_price,
+      shipping_weight: product.shipping_weight,
+      shipping_length: product.shipping_length,
+      shipping_width: product.shipping_width,
+      shipping_height: product.shipping_height,
       available: available,
       quantity: quantity
     };
@@ -1539,6 +1494,7 @@
     } else selectedItems.push(item);
     App.hideAlert(alertElLocal);
     renderDraftItems();
+    window.setTimeout(focusOrderProductSearch, 0);
     return true;
   }
 
@@ -1549,123 +1505,229 @@
     input.select();
   }
 
-  function focusOrderBarcodeInput() {
-    var input = App.$("#order-barcode-input");
-    if (!input) return;
-    input.focus();
-    input.select();
-  }
-
-  function openOrderBarcodeScanner() {
-    App.hideAlert(App.$("#order-barcode-alert"));
-    App.$("#order-barcode-form").reset();
-    modal("order-barcode-dialog", true);
-    window.setTimeout(focusOrderBarcodeInput, 40);
-    window.setTimeout(focusOrderBarcodeInput, 120);
-  }
-
-  async function lookupOrderBarcode(value) {
-    var barcode = String(value || "").trim();
-    var alertTarget = App.$("#order-barcode-alert");
-    if (!barcode) {
-      App.showAlert(alertTarget, "error", "Enter or scan a barcode.");
-      return;
-    }
-    var result = await App.request("/product/barcode/" + encodeURIComponent(barcode), { auth: true });
-    if (!result.ok) {
-      showError(alertTarget, result);
-      focusOrderBarcodeInput();
-      return;
-    }
-    var product = result.data.product;
-    var variation = result.data.variation || null;
-    if (!variation && product.variations && product.variations.length === 1) {
-      variation = product.variations[0];
-    }
-    if (!variation && product.variations && product.variations.length > 1) {
-      App.$("#order-product-search").value = product.sku || product.name || barcode;
-      modal("order-barcode-dialog", false);
-      await loadProducts();
-      App.showAlert(App.$("#order-form-alert"), "error", "Choose a variation for " + product.name + ", then add it.");
-      return;
-    }
-    if (!addDraftProduct(product, variation, 1, alertTarget)) {
-      focusOrderBarcodeInput();
-      return;
-    }
-    modal("order-barcode-dialog", false);
-    App.showAlert(App.$("#order-form-alert"), "ok",
-      "Added " + product.name + (variation ? " · " + variation.name + ": " + variation.value : "") + ".");
-    App.$("#order-barcode-form").reset();
-  }
-
-  async function loadProducts() {
-    var term = App.$("#order-product-search").value.trim();
-    var limit = term ? 10 : 3;
-    var result = await App.request("/product/?" + query({ search: term, per_page: limit }), { auth: true });
-    if (!result.ok) {
-      showError(App.$("#order-form-alert"), result);
-      return;
-    }
-    products = result.data.products || [];
+  function renderOrderProductSearchResults(items, term) {
+    var container = App.$("#order-product-search-results");
     var hint = App.$("#order-product-results-hint");
-    if (hint) {
-      hint.textContent = term
-        ? ("Showing up to " + limit + " matches for “" + term + "”.")
-        : "Showing 3 recent products. Use search to find more.";
-    }
-    var container = App.$("#order-product-results");
     container.replaceChildren();
-    products.forEach(function (product) {
-      var card = el("article", "order-product-option");
-      var info = el("div");
-      info.appendChild(el("strong", "", product.name));
-      info.appendChild(el("span", "hint", "SKU " + product.sku + " · Available " + (product.stock ? product.stock.available : "—")));
-      card.appendChild(info);
-      var variation = document.createElement("select");
-      variation.setAttribute("aria-label", "Product variation");
-      var base = el("option", "", product.variations && product.variations.length ? "Select variation" : "Standard");
-      base.value = "";
-      variation.appendChild(base);
-      (product.variations || []).forEach(function (item) {
-        var option = el("option", "", item.name + ": " + item.value + " · Available " + item.stock.available);
-        option.value = item.id;
-        option.dataset.price = item.selling_price || product.selling_price;
-        option.dataset.available = item.stock.available;
-        variation.appendChild(option);
-      });
-      card.appendChild(variation);
-      var quantity = document.createElement("input");
-      quantity.type = "number";
-      quantity.min = "1";
-      quantity.value = "1";
-      quantity.className = "order-product-quantity";
-      quantity.setAttribute("aria-label", "Quantity");
-      card.appendChild(quantity);
-      var add = el("button", "btn btn-small", "Add");
-      add.type = "button";
-      add.addEventListener("click", function () {
-        var selectedVariation = variation.value ? product.variations.find(function (item) { return String(item.id) === variation.value; }) : null;
-        addDraftProduct(product, selectedVariation, quantity.value, App.$("#order-form-alert"));
-      });
-      card.appendChild(add);
-      container.appendChild(card);
+    if (!term) {
+      hint.textContent = "Scan or enter a SKU/barcode to add a product, or browse the catalog.";
+      return;
+    }
+    if (!items.length) {
+      hint.textContent = "No products found for “" + term + "”.";
+      return;
+    }
+    hint.textContent = items.length + " matching product" + (items.length === 1 ? "" : "s") + ". Select a product to add it.";
+    items.forEach(function (product) {
+      var variants = product.variations || [];
+      if (variants.length) {
+        variants.forEach(function (variant) {
+          var button = el("button", "order-product-search-result", "");
+          button.type = "button";
+          var productLabel = el("span", "order-product-result-name", product.name + " · " + variant.name + ": " + variant.value);
+          var meta = el("span", "order-product-result-meta", "SKU " + (variant.sku || variant.barcode || "—") + " · " + money(variant.selling_price == null ? product.selling_price : variant.selling_price) + " · Available " + (variant.stock ? variant.stock.available : variant.available || 0));
+          button.appendChild(productLabel);
+          button.appendChild(meta);
+          button.addEventListener("click", function () {
+            if (addDraftProduct(product, variant, 1, App.$("#order-form-alert"))) {
+              App.$("#order-product-search").value = "";
+              renderOrderProductSearchResults([], "");
+            }
+          });
+          container.appendChild(button);
+        });
+      } else {
+        var button = el("button", "order-product-search-result", "");
+        button.type = "button";
+        button.appendChild(el("span", "order-product-result-name", product.name));
+        button.appendChild(el("span", "order-product-result-meta", "SKU " + (product.sku || product.barcode || "—") + " · " + money(product.selling_price) + " · Available " + (product.stock ? product.stock.available : 0)));
+        button.addEventListener("click", function () {
+          if (addDraftProduct(product, null, 1, App.$("#order-form-alert"))) {
+            App.$("#order-product-search").value = "";
+            renderOrderProductSearchResults([], "");
+          }
+        });
+        container.appendChild(button);
+      }
     });
-    if (!products.length) {
-      container.appendChild(el("p", "empty-state", term
-        ? "No active products match this search."
-        : "No products available yet."));
+  }
+
+  async function loadProducts(searchTerm) {
+    var term = (searchTerm == null ? App.$("#order-product-search").value : searchTerm).trim();
+    if (!term) { renderOrderProductSearchResults([], ""); return; }
+    var requestSequence = ++productSearchSequence;
+    var result = await App.request("/product/?" + query({ search: term, per_page: 100 }), { auth: true });
+    if (requestSequence !== productSearchSequence || term !== App.$("#order-product-search").value.trim()) return;
+    if (!result.ok) { showError(App.$("#order-form-alert"), result); return; }
+    var matches = result.data.products || [];
+    renderOrderProductSearchResults(matches, term);
+    var termKey = term.toUpperCase();
+    var productMatch = matches.find(function (product) {
+      return String(product.sku || "").toUpperCase() === termKey || String(product.barcode || "").toUpperCase() === termKey;
+    });
+    var variationMatch = null;
+    if (!productMatch) matches.some(function (product) {
+      variationMatch = (product.variations || []).find(function (variation) {
+        return String(variation.sku || "").toUpperCase() === termKey || String(variation.barcode || "").toUpperCase() === termKey;
+      });
+      if (variationMatch) productMatch = product;
+      return Boolean(variationMatch);
+    });
+    if (productMatch && termKey) {
+      if (variationMatch) addDraftProduct(productMatch, variationMatch, 1, App.$("#order-form-alert"));
+      else if (!(productMatch.variations || []).length) addDraftProduct(productMatch, null, 1, App.$("#order-form-alert"));
+      else App.showAlert(App.$("#order-form-alert"), "error", "Scan a specific variation SKU/barcode for this product.");
+      if (!productMatch.variations.length || variationMatch) {
+        App.$("#order-product-search").value = "";
+        renderOrderProductSearchResults([], "");
+      }
     }
   }
 
+  function code39Barcode(value) {
+    var patterns = {"0":"nnnwwnwnn","1":"wnnwnnnnw","2":"nnwwnnnnw","3":"wnwwnnnnn","4":"nnnwwnnnw","5":"wnnwwnnnn","6":"nnwwwnnnn","7":"nnnwnnwnw","8":"wnnwnnwnn","9":"nnwwnnwnn",A:"wnnnnwnnw",B:"nnwnnwnnw",C:"wnwnnwnnn",D:"nnnnwwnnw",E:"wnnnwwnnn",F:"nnwnwwnnn",G:"nnnnnwwnw",H:"wnnnnwwnn",I:"nnwnnwwnn",J:"nnnnwwwnn",K:"wnnnnnnww",L:"nnwnnnnww",M:"wnwnnnnwn",N:"nnnnwnnww",O:"wnnnwnnwn",P:"nnwnwnnwn",Q:"nnnnnnwww",R:"wnnnnnwwn",S:"nnwnnnwwn",T:"nnnnwnww",U:"wwnnnnnnw",V:"nwwnnnnnw",W:"wwwnnnnnn",X:"nwnnwnnnw",Y:"wwnnwnnnn",Z:"nwwnwnnnn","-":"nwnnnnwnw",".":"wwnnnnwnn"," ":"nwwnnnwnn","$":"nwnwnwnnn","/":"nwnwnnnwn","+":"nwnnnwnwn","%":"nnnwnwnwn","*":"nwnnwnwnn"};
+    var code = String(value || "").toUpperCase().replace(/[^0-9A-Z. $/+%-]/g, "-");
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    var x = 8, bars = [];
+    ("*" + code + "*").split("").forEach(function (character, charIndex, chars) {
+      patterns[character].split("").forEach(function (width, index) {
+        var w = width === "w" ? 6 : 2;
+        if (index % 2 === 0) bars.push('<rect x="' + x + '" y="0" width="' + w + '" height="58"/>');
+        x += w;
+      });
+      if (charIndex < chars.length - 1) x += 2;
+    });
+    svg.setAttribute("viewBox", "0 0 " + (x + 8) + " 58");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Scannable product barcode " + code);
+    svg.classList.add("order-catalog-barcode-image");
+    svg.innerHTML = '<rect width="100%" height="100%" fill="white"/><g fill="#111">' + bars.join("") + "</g>";
+    return svg;
+  }
+
+  function renderOrderProductCatalog(items) {
+    var container = App.$("#order-product-catalog");
+    container.replaceChildren();
+    items.forEach(function (product) {
+      var variants = product.variations || [];
+      (variants.length ? variants : [null]).forEach(function (variant) {
+        var sku = variant ? variant.sku || variant.barcode : product.sku || product.barcode;
+        var card = el("button", "order-catalog-product");
+        card.type = "button";
+        card.appendChild(el("strong", "", product.name + (variant ? " · " + variant.name + ": " + variant.value : "")));
+        card.appendChild(code39Barcode(sku));
+        card.appendChild(el("code", "", sku));
+        var stock = variant ? (variant.stock ? variant.stock.available : variant.available) : (product.stock ? product.stock.available : 0);
+        card.appendChild(el("span", "hint", "Available " + (stock == null ? 0 : stock)));
+        card.addEventListener("click", function () {
+          showCatalogProductDetails(product, variant);
+        });
+        container.appendChild(card);
+      });
+    });
+    if (!items.length) container.appendChild(el("p", "empty-state", "No products available."));
+  }
+
+  function showCatalogProductDetails(product, variant) {
+    var content = App.$("#order-catalog-detail-content");
+    content.replaceChildren();
+    var sku = variant ? (variant.sku || variant.barcode) : (product.sku || product.barcode);
+    var available = variant ? (variant.stock ? variant.stock.available : variant.available) : (product.stock ? product.stock.available : 0);
+    var price = variant && variant.selling_price != null ? variant.selling_price : product.selling_price;
+    var barcode = code39Barcode(sku);
+    barcode.classList.add("order-catalog-detail-barcode");
+    content.appendChild(barcode);
+    var barcodeCode = el("code", "order-catalog-detail-sku", sku || "No SKU");
+    content.appendChild(barcodeCode);
+    var details = el("dl", "order-catalog-detail-grid");
+    var rows = [
+      ["Category", product.category && product.category.name], ["Type", product.product_type],
+      ["Variation", variant ? variant.name + ": " + variant.value : "—"],
+      ["Price", money(price)], ["Available stock", available == null ? 0 : available],
+      ["Weight", product.shipping_weight == null ? "—" : product.shipping_weight + " kg"],
+      ["Dimensions", [product.shipping_length, product.shipping_width, product.shipping_height].some(function (value) { return value != null; }) ? [product.shipping_length, product.shipping_width, product.shipping_height].map(function (value) { return value == null ? "—" : value; }).join(" × ") + " cm (L × W × H)" : "—"]
+    ];
+    rows.forEach(function (row) {
+      details.appendChild(el("dt", "", row[0]));
+      details.appendChild(el("dd", "", row[1] == null || row[1] === "" ? "—" : String(row[1])));
+    });
+    content.appendChild(details);
+    if (product.description) content.appendChild(el("p", "order-catalog-detail-description", product.description));
+    var actions = el("div", "dialog-actions order-catalog-detail-actions");
+    var addButton = el("button", "btn", "Add to order");
+    addButton.type = "button";
+    addButton.addEventListener("click", function () {
+      if (addDraftProduct(product, variant, 1, App.$("#order-form-alert"))) {
+        modal("order-catalog-product-details", false);
+        App.$("#order-catalog-scan").focus({ preventScroll: true });
+        App.$("#order-catalog-hint").textContent = "Added " + product.name + (variant ? " · " + variant.name + ": " + variant.value : "") + ". Scan or select another product.";
+      }
+    });
+    actions.appendChild(addButton);
+    var closeButton = el("button", "btn btn-ghost", "Back to products");
+    closeButton.type = "button";
+    closeButton.addEventListener("click", function () { modal("order-catalog-product-details", false); });
+    actions.appendChild(closeButton);
+    content.appendChild(actions);
+    App.$("#order-catalog-detail-title").textContent = product.name;
+    App.$("#order-catalog-detail-subtitle").textContent = sku ? "SKU: " + sku : "Product information";
+    modal("order-catalog-product-details", true);
+  }
+
+  function addCatalogScan(value) {
+    var code = String(value || "").trim().toUpperCase();
+    if (!code) return;
+    var foundProduct = null, foundVariation = null;
+    products.some(function (product) {
+      if (String(product.sku || "").toUpperCase() === code || String(product.barcode || "").toUpperCase() === code) {
+        foundProduct = product;
+        return true;
+      }
+      foundVariation = (product.variations || []).find(function (variation) {
+        return String(variation.sku || "").toUpperCase() === code || String(variation.barcode || "").toUpperCase() === code;
+      }) || null;
+      if (foundVariation) { foundProduct = product; return true; }
+      return false;
+    });
+    var hint = App.$("#order-catalog-hint");
+    if (!foundProduct) {
+      hint.textContent = "No product matches " + code + ". Scan a barcode shown in the catalog.";
+    } else if (foundProduct.variations && foundProduct.variations.length && !foundVariation) {
+      hint.textContent = "This product has variations. Scan a variation barcode from its catalog card.";
+    } else if (addDraftProduct(foundProduct, foundVariation, 1, App.$("#order-form-alert"))) {
+      hint.textContent = "Added " + foundProduct.name + (foundVariation ? " · " + foundVariation.name + ": " + foundVariation.value : "") + ". Scan the next product.";
+      renderOrderProductCatalog(products);
+    }
+    var input = App.$("#order-catalog-scan");
+    input.value = "";
+    input.focus({ preventScroll: true });
+  }
+
+  async function openOrderProductCatalog() {
+    var result = await App.request("/product/?" + query({ page: 1, per_page: 100 }), { auth: true });
+    if (!result.ok) { showError(App.$("#order-form-alert"), result); return; }
+    products = result.data.products || [];
+    var pages = result.data.pagination ? result.data.pagination.pages : 1;
+    for (var pageIndex = 2; pageIndex <= pages; pageIndex += 1) {
+      var pageResult = await App.request("/product/?" + query({ page: pageIndex, per_page: 100 }), { auth: true });
+      if (!pageResult.ok) { showError(App.$("#order-form-alert"), pageResult); return; }
+      products = products.concat(pageResult.data.products || []);
+    }
+    renderOrderProductCatalog(products);
+    modal("order-product-catalog-dialog", true);
+    App.$("#order-catalog-hint").textContent = products.length + " products loaded. Scan a visible SKU barcode to add an item.";
+    window.setTimeout(function () { App.$("#order-catalog-scan").focus({ preventScroll: true }); }, 0);
+  }
   function renderDraftItems() {
+    updateDraftParcelMeasurements();
     var container = App.$("#draft-order-items");
     container.replaceChildren();
     var subtotal = 0;
     selectedItems.forEach(function (item, index) {
       subtotal += Number(item.unit_price) * item.quantity;
       var row = el("div", "draft-order-item");
-      row.appendChild(el("span", "", item.product_name + (item.variation ? " · " + item.variation : "") + " · " + money(item.unit_price)));
+      row.appendChild(el("code", "order-draft-barcode", item.barcode || item.sku || ""));
+      row.appendChild(el("span", "", item.product_name + (item.variation ? " Â· " + item.variation : "") + " Â· " + money(item.unit_price)));
       var quantity = document.createElement("input");
       quantity.type = "number";
       quantity.min = "1";
@@ -1693,7 +1755,7 @@
       row.appendChild(remove);
       container.appendChild(row);
     });
-    if (!selectedItems.length) container.appendChild(el("p", "empty-state", "No products selected yet. Search or scan to add items."));
+    if (!selectedItems.length) container.appendChild(el("p", "empty-state", "No products selected yet. Search inventory to add items."));
     var discount = Number(createForm.elements.discount_amount.value) || 0;
     var shipping = Number(createForm.elements.shipping_charge.value) || 0;
     var additional = Number(createForm.elements.additional_charge.value) || 0;
@@ -1733,6 +1795,7 @@
     readShippingFields();
     syncPaymentShippingCharge();
     var method = createForm.elements.delivery_method.value;
+    var labelWindow = !saveDraft && method === "delivery" ? window.open("about:blank", "_blank") : null;
     var body = {
       customer_id: selectedCustomer ? selectedCustomer.id : null,
       customer: {
@@ -1741,6 +1804,14 @@
         email: createForm.elements.customer_email.value.trim()
       },
       delivery_method: method,
+      shipping_provider: method === "delivery" ? draftShipping.provider : null,
+      shipping_service: method === "delivery" ? draftShipping.service : null,
+      parcel: method === "delivery" ? {
+        weight: draftShipping.weight,
+        length: draftShipping.length,
+        width: draftShipping.width,
+        height: draftShipping.height
+      } : null,
       address_id: method === "delivery" ? (App.$("#saved-address-select").value || null) : null,
       delivery_address: method === "delivery" ? {
         recipient_name: createForm.elements.customer_name.value.trim(),
@@ -1768,17 +1839,17 @@
     };
     var result = await App.request("/order/", { method: "POST", body: body, auth: true });
     if (!result.ok) {
+      if (labelWindow) labelWindow.close();
       showError(App.$("#order-form-alert"), result);
       return;
     }
     var createdOrder = result.data.order;
-    var shouldSendUpdate = sendUpdateAfterCreate;
     modal("order-create-dialog", false);
-    showNotice("ok", saveDraft ? "Order saved as a draft." : "Order confirmed. Inventory is reserved.");
+    showNotice("ok", saveDraft ? "Order saved as a draft." : "Order moved to Ready to pack. Its customer update is queued in Customer Notify.");
     await createShipmentDraftForOrder(createdOrder.id);
+    if (labelWindow) await openDocument(createdOrder.id, "shipping-label", labelWindow);
     await loadOrders();
     await openOrder(createdOrder.id);
-    if (shouldSendUpdate) await openCustomerUpdate([createdOrder.id]);
   }
 
   async function repeatOrder(orderId) {
@@ -1822,92 +1893,6 @@
     setStep(2);
   }
 
-  async function openCustomerUpdate(orderIds) {
-    var ids = (orderIds || []).map(function (id) { return Number(id); }).filter(Boolean);
-    if (!ids.length) return;
-    var preview = await App.request("/order/" + ids[0] + "/message-preview", { auth: true });
-    if (!preview.ok) { showError(alertEl, preview); return; }
-    var data = preview.data;
-    var form = App.$("#customer-update-form");
-    form.dataset.orderIds = ids.join(",");
-    form.elements.message.value = data.message;
-    var isBulk = ids.length > 1;
-    App.$("#customer-update-title").textContent = isBulk ? "Bulk customer update" : "Send Customer Update";
-    App.$("#customer-update-subtitle").textContent = isBulk
-      ? "One confirmation sends to all selected orders through the chosen channels."
-      : "One confirmation sends through all selected channels.";
-    App.$("#customer-update-message-label").textContent = isBulk ? "Shared message preview" : "Message preview";
-    App.$("#customer-update-submit").textContent = isBulk ? "Confirm & send to " + ids.length + " orders" : "Confirm & send";
-    App.$("#bulk-personalise-option").hidden = !isBulk;
-    form.elements.personalise.checked = isBulk;
-    form.elements.message.disabled = isBulk && form.elements.personalise.checked;
-    form.elements.message.required = !(isBulk && form.elements.personalise.checked);
-    if (isBulk) {
-      App.$("#update-destinations").textContent = ids.length + " orders selected · Preview based on first order · Email/WhatsApp checked per order when sending";
-    } else {
-      App.$("#update-destinations").textContent = "Email: " + (data.contacts.email || "not available") + " · WhatsApp: " + (data.contacts.phone || "not available");
-    }
-    var whatsappInput = form.querySelector('input[value="whatsapp"]');
-    whatsappInput.disabled = !data.channels.whatsapp_connected;
-    whatsappInput.checked = false;
-    App.$("#whatsapp-channel-state").textContent = data.channels.whatsapp_connected ? "Connected" : "Not connected";
-    var emailInput = form.querySelector('input[value="email"]');
-    emailInput.disabled = isBulk ? false : !data.channels.email_available;
-    emailInput.checked = false;
-    App.$("#email-channel-state").textContent = isBulk
-      ? (data.channels.email_available ? "Checked per order" : "May be unavailable for some orders")
-      : (data.channels.email_available ? "Available" : "Email contact or central mail settings missing");
-    App.$("#customer-update-alert").hidden = true;
-    modal("customer-update-dialog", true);
-  }
-
-  async function sendCustomerUpdate(event) {
-    event.preventDefault();
-    var form = App.$("#customer-update-form");
-    var channels = Array.from(form.querySelectorAll('input[name="channels"]:checked')).map(function (input) { return input.value; });
-    if (!channels.length) {
-      App.showAlert(App.$("#customer-update-alert"), "error", "Select an available channel. WhatsApp is unavailable until setup is implemented and connected.");
-      return;
-    }
-    var ids = String(form.dataset.orderIds || "").split(",").map(function (id) { return Number(id); }).filter(Boolean);
-    if (!ids.length) {
-      App.showAlert(App.$("#customer-update-alert"), "error", "No orders selected for sending.");
-      return;
-    }
-    var key = window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : Date.now() + ":" + Math.random().toString(36).slice(2);
-    var personalise = ids.length > 1 && form.elements.personalise.checked;
-    var body = {
-      order_ids: ids,
-      channels: channels,
-      message: form.elements.message.value.trim(),
-      personalise: personalise,
-      idempotency_key: key
-    };
-    var result = await App.request(ids.length === 1 ? "/order/" + ids[0] + "/communications" : "/order/communications/bulk", {
-      method: "POST", auth: true,
-      body: ids.length === 1
-        ? { channels: channels, message: body.message, idempotency_key: key }
-        : body
-    });
-    if (!result.ok) { showError(App.$("#customer-update-alert"), result); return; }
-    if (ids.length === 1) {
-      var lines = result.data.results.map(function (entry) {
-        return entry.channel + ": " + entry.sending_status + (entry.failure_reason ? " (" + entry.failure_reason + ")" : "");
-      });
-      App.showAlert(App.$("#customer-update-alert"), result.data.results.some(function (entry) { return entry.sending_status === "sent"; }) ? "ok" : "error", lines.join(" · "));
-    } else {
-      var summary = result.data.summary || {};
-      var sent = summary.sent || 0;
-      var failed = summary.failed || 0;
-      App.showAlert(
-        App.$("#customer-update-alert"),
-        sent > 0 ? "ok" : "error",
-        "Bulk send finished for " + (summary.orders || ids.length) + " orders · sent " + sent + " · failed " + failed
-      );
-    }
-    await loadOrders();
-  }
-
   function bindEvents() {
     syncPincodeLookupButton();
     ["city", "state"].forEach(function (name) {
@@ -1927,11 +1912,11 @@
     document.querySelectorAll("[data-next-order-step]").forEach(function (button) {
       button.addEventListener("click", function () {
         var next = Number(button.dataset.nextOrderStep);
-        if (next === 2 && !validateStepOne()) return;
-        if (next === 3 && !selectedItems.length) {
+        if (next === 2 && !selectedItems.length) {
           App.showAlert(App.$("#order-form-alert"), "error", "Add at least one product.");
           return;
         }
+        if (next === 3 && !validateStepOne()) return;
         if (next === 4) {
           readShippingFields();
           if (createForm.elements.delivery_method.value === "delivery" && !draftShipping.provider) {
@@ -1957,36 +1942,28 @@
     ["order-shipping-weight", "order-shipping-length", "order-shipping-width", "order-shipping-height", "order-shipping-service", "order-shipping-eta"].forEach(function (id) {
       App.$("#" + id).addEventListener("change", readShippingFields);
     });
-    App.$("#order-send-update-toggle").addEventListener("click", function () {
-      sendUpdateAfterCreate = !sendUpdateAfterCreate;
-      syncSendUpdateToggle();
-    });
     App.$("#order-customer-search").addEventListener("input", function (event) {
       window.clearTimeout(customerTimer);
       customerTimer = window.setTimeout(function () { searchCustomers(event.target.value.trim()); }, 250);
     });
+    App.$("#order-product-search").addEventListener("input", function () {
+      window.clearTimeout(productTimer);
+      var term = App.$("#order-product-search").value.trim();
+      if (!term) { productSearchSequence += 1; renderOrderProductSearchResults([], ""); return; }
+      productTimer = window.setTimeout(function () { loadProducts(term); }, 250);
+    });
     App.$("#order-product-search").addEventListener("keydown", function (event) {
       if (event.key === "Enter") {
         event.preventDefault();
+        window.clearTimeout(productTimer);
         loadProducts();
       }
     });
-    App.$("#order-product-search-btn").addEventListener("click", function () {
-      loadProducts();
-    });
-    App.$("#order-product-focus-btn").addEventListener("click", function () {
-      focusOrderProductSearch();
-    });
-    App.$("#order-barcode-scan-btn").addEventListener("click", function () {
-      openOrderBarcodeScanner();
-    });
-    App.$("#order-barcode-form").addEventListener("submit", function (event) {
+    App.$("#order-open-product-list").addEventListener("click", openOrderProductCatalog);
+    App.$("#order-catalog-scan").addEventListener("keydown", function (event) {
+      if (event.key !== "Enter") return;
       event.preventDefault();
-      lookupOrderBarcode(App.$("#order-barcode-form").elements.barcode.value);
-    });
-    App.$("#order-barcode-dialog").addEventListener("close", function () {
-      App.$("#order-barcode-form").reset();
-      App.hideAlert(App.$("#order-barcode-alert"));
+      addCatalogScan(event.currentTarget.value);
     });
     ["discount_amount", "shipping_charge", "additional_charge"].forEach(function (key) {
       createForm.elements[key].addEventListener("input", renderDraftItems);
@@ -2070,22 +2047,6 @@
       if (!button || button.disabled) return;
       runQuickTool(button.dataset.quickTool, null);
     });
-    App.$("#bulk-send-update-btn").addEventListener("click", function () {
-      var ids = Array.from(selectedOrderIds);
-      if (!ids.length) return;
-      openCustomerUpdate(ids);
-    });
-    App.$("#customer-update-form").elements.personalise.addEventListener("change", function (event) {
-      var form = App.$("#customer-update-form");
-      var isBulk = String(form.dataset.orderIds || "").split(",").filter(Boolean).length > 1;
-      form.elements.message.disabled = isBulk && event.target.checked;
-      form.elements.message.required = !(isBulk && event.target.checked);
-    });
-    App.$("#ready-pack-list").addEventListener("click", function (event) {
-      var button = event.target.closest("[data-action]");
-      if (button) handleOrderAction(button);
-    });
-    App.$("#customer-update-form").addEventListener("submit", sendCustomerUpdate);
     App.$("#export-orders-btn").addEventListener("click", async function () {
       var filters = {};
       new FormData(filterForm).forEach(function (value, key) { filters[key] = String(value).trim(); });
@@ -2106,6 +2067,9 @@
     });
     document.querySelectorAll(".order-dialog").forEach(function (dialog) {
       dialog.addEventListener("click", function (event) { if (event.target === dialog) dialog.close(); });
+    });
+    App.$("#order-product-catalog-dialog").addEventListener("close", function () {
+      window.setTimeout(focusOrderProductSearch, 0);
     });
   }
 

@@ -268,6 +268,9 @@ def send_customer_appreciation(customer_id):
             "recently_added",
         }:
             raise ValueError("Unsupported achievement type")
+        design_kind = data.get("kind", "appreciation_card")
+        if design_kind not in {"appreciation_card", "poster"}:
+            raise ValueError("Unsupported customer design type")
         channels = data.get("channels")
         if not isinstance(channels, list) or not channels or any(
             channel not in ("email", "whatsapp") for channel in channels
@@ -297,7 +300,8 @@ def send_customer_appreciation(customer_id):
                         "failure_reason": "Customer email address is not available",
                     })
                     continue
-                subject = f"{store.name} appreciation card for {customer.name}"
+                subject_label = "poster" if design_kind == "poster" else "appreciation card"
+                subject = f"{store.name} {subject_label} for {customer.name}"
                 sent, failure = send_order_update_email(
                     customer.email,
                     subject,
@@ -305,7 +309,7 @@ def send_customer_appreciation(customer_id):
                     store.name,
                     attachment=(
                         image_bytes,
-                        f"appreciation-{customer.id}.png",
+                        f"{design_kind}-{customer.id}.png",
                         "image",
                         "png",
                     ),
@@ -335,7 +339,7 @@ def send_customer_appreciation(customer_id):
                         details={
                             "communication_id": record.id,
                             "channel": "email",
-                            "kind": "appreciation_card",
+                            "kind": design_kind,
                             "achievement": achievement,
                             "design_hash": image_hash,
                         },

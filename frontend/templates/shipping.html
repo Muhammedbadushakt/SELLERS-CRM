@@ -3,13 +3,18 @@
 <div class="shipping-page">
   <header class="order-header">
     <div><p class="eyebrow">FULFILMENT</p><h1>Shipping</h1>
-      <p class="sub">Prepare parcels, record verified courier bookings, and maintain tracking history.</p></div>
+      <p class="sub">Review packed orders, confirm shipment handoff, and maintain courier tracking history.</p></div>
     <div class="order-actions"><a class="btn btn-ghost" href="{{ url_for('orders') }}">Back to orders</a></div>
   </header>
   <div id="shipping-alert" class="alert" role="status" hidden></div>
   <section id="shipping-store-notice" class="setup-notice" hidden>
     <div><h2>Connect a store to continue</h2><p class="hint">Shipment records belong to your store.</p></div>
     <a class="btn btn-small" href="{{ url_for('dashboard') }}">Go to dashboard</a>
+  </section>
+  <section class="shipping-provider-panel" aria-labelledby="ready-to-ship-title">
+    <div class="section-heading"><div><h2 id="ready-to-ship-title">Ready to ship</h2><p id="ready-to-ship-count" class="hint">Loading packed orders...</p></div></div>
+    <div id="ready-to-ship-list" class="shipment-list"></div>
+    <div id="ready-to-ship-empty" class="empty-state" hidden>No packed orders are waiting for shipment.</div>
   </section>
   <section class="shipping-provider-panel">
     <div class="section-heading"><div><h2>Delivery services</h2>

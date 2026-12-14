@@ -466,8 +466,12 @@ class Product(db.Model):
     )
 
     image_url = db.Column(db.String(500), nullable=True)
-    barcode = db.Column(db.String(32), nullable=True)
+    barcode = db.Column(db.String(100), nullable=True)
     product_type = db.Column(db.String(50), nullable=True)
+    shipping_weight = db.Column(db.Numeric(10, 3), nullable=True)
+    shipping_length = db.Column(db.Numeric(10, 2), nullable=True)
+    shipping_width = db.Column(db.Numeric(10, 2), nullable=True)
+    shipping_height = db.Column(db.Numeric(10, 2), nullable=True)
     keywords = db.Column(db.Text, nullable=True)
     remarks = db.Column(db.Text, nullable=True)
     supplier_name = db.Column(db.String(150), nullable=True)
@@ -590,7 +594,7 @@ class ProductVariation(db.Model):
     name = db.Column(db.String(100), nullable=False)
     value = db.Column(db.String(150), nullable=False)
     sku = db.Column(db.String(100), nullable=False)
-    barcode = db.Column(db.String(32), nullable=True)
+    barcode = db.Column(db.String(100), nullable=True)
     selling_price = db.Column(db.Numeric(12, 2), nullable=True)
     cost_price = db.Column(db.Numeric(12, 2), nullable=True)
     stock_quantity = db.Column(db.Integer, default=0, server_default="0", nullable=False)
@@ -708,6 +712,11 @@ class Category(db.Model):
         db.Text,
         nullable=True
     )
+
+    default_shipping_weight = db.Column(db.Numeric(10, 3), nullable=True)
+    default_shipping_length = db.Column(db.Numeric(10, 2), nullable=True)
+    default_shipping_width = db.Column(db.Numeric(10, 2), nullable=True)
+    default_shipping_height = db.Column(db.Numeric(10, 2), nullable=True)
 
     is_active = db.Column(
         db.Boolean,
@@ -956,6 +965,9 @@ class Order(db.Model):
     shipping_pincode = db.Column(db.String(10), nullable=True)
     shipping_country = db.Column(db.String(100), default="India")
 
+    # Printable package-label snapshot, including barcodes and carrier handoff data.
+    shipping_label_data = db.Column(db.JSON, nullable=True)
+
     notes = db.Column(db.Text, nullable=True)
 
     created_at = db.Column(
@@ -1067,7 +1079,7 @@ class OrderItem(db.Model):
     # Product snapshots
     product_name = db.Column(db.String(200), nullable=False)
     sku = db.Column(db.String(100), nullable=True)
-    barcode_snapshot = db.Column(db.String(32), nullable=True)
+    barcode_snapshot = db.Column(db.String(100), nullable=True)
     variation_snapshot = db.Column(db.String(255), nullable=True)
 
     quantity = db.Column(db.Integer, nullable=False)

@@ -59,6 +59,21 @@ PRODUCTS = [
     ("Infant Formula 400g", "DEMO-FORM-400", "Baby Care", "380.00", "575.00", 22, 5, "8901001100103", "baby", "BabyFirst Traders"),
 ]
 
+# Package measurements used by the demo catalogue and parcel calculator.
+# Values are weight in kg, then length / width / height in cm.
+PRODUCT_MEASUREMENTS = {
+    "DEMO-PARA-500": ("0.025", "10", "6", "2"),
+    "DEMO-AMOX-250": ("0.030", "10", "6", "2"),
+    "DEMO-COUGH-100": ("0.145", "12", "5", "5"),
+    "DEMO-ORS-20": ("0.220", "14", "10", "8"),
+    "DEMO-SANI-200": ("0.235", "16", "6", "6"),
+    "DEMO-ANTI-100": ("0.125", "12", "5", "5"),
+    "DEMO-VITC-60": ("0.090", "9", "6", "6"),
+    "DEMO-MULTI-200": ("0.245", "15", "6", "6"),
+    "DEMO-DIAP-M42": ("1.200", "36", "26", "16"),
+    "DEMO-FORM-400": ("0.520", "14", "14", "13"),
+}
+
 CUSTOMERS = [
     {
         "name": "Aisha Rahman",
@@ -174,6 +189,14 @@ def _ensure_products(store_id: int, categories: dict[str, Category]) -> dict[str
             )
             db.session.add(row)
             db.session.flush()
+        measurements = PRODUCT_MEASUREMENTS.get(sku)
+        if measurements:
+            for field, value in zip(
+                ("shipping_weight", "shipping_length", "shipping_width", "shipping_height"),
+                measurements,
+            ):
+                if getattr(row, field) is None:
+                    setattr(row, field, _money(value))
         by_sku[sku] = row
     return by_sku
 

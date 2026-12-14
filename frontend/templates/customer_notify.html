@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="customer-notify-page" data-protected-page hidden>
+  <header class="section-heading customer-notify-header">
+    <div><p class="eyebrow">CUSTOMER COMMUNICATIONS</p><h1>Customer Notify</h1>
+      <p class="sub">Choose email or WhatsApp, review order updates, and send them individually or in bulk.</p></div>
+    <div class="customer-notify-actions">
+      <button class="btn btn-ghost" id="customer-notify-history" type="button">View sent messages</button>
+      <button class="btn btn-ghost" id="customer-notify-refresh" type="button">Refresh</button>
+      <button class="btn" id="customer-notify-send-selected" type="button" disabled>Send selected</button>
+    </div>
+  </header>
+  <div id="customer-notify-alert" class="alert" role="status" hidden></div>
+  <section id="customer-notify-store-notice" class="setup-notice" hidden>
+    <div><h2>Connect a store to continue</h2><p class="hint">Customer messages are scoped to your active store.</p></div>
+    <a class="btn btn-small" href="{{ url_for('dashboard') }}">Go to dashboard</a>
+  </section>
+  <nav class="customer-workspace-tabs" aria-label="Customer communication tools">
+    <button class="customer-workspace-tab is-active" type="button" data-customer-section="updates">Updates</button>
+    <button class="customer-workspace-tab" type="button" data-customer-section="invoices">Invoices &amp; thank-you cards</button>
+    <button class="customer-workspace-tab" type="button" data-customer-section="posters">Posters</button>
+  </nav>
+  <section id="customer-section-updates" class="customer-workspace-section">
+  <section class="customer-notify-toolbar" aria-label="Message filters">
+    <label class="field"><span>Show messages</span><select id="customer-notify-status">
+      <option value="pending">Waiting to send</option>
+      <option value="queued">Queued on platform</option><option value="failed">Failed</option>
+    </select></label>
+    <label class="field"><span>Send via</span><select id="customer-notify-channel">
+      <option value="all">All channels</option><option value="email">Email</option><option value="whatsapp">WhatsApp</option>
+    </select></label>
+    <label class="customer-notify-select-all"><input id="customer-notify-select-all" type="checkbox"> Select all waiting messages</label>
+  </section>
+  <p id="customer-notify-count" class="hint">Loading messages…</p>
+  <div id="customer-notify-list" class="customer-notify-list" aria-live="polite"></div>
+  </section>
+  <section id="customer-section-invoices" class="customer-workspace-section" hidden>
+    <div class="customer-workspace-heading"><div><h2>Ready to pack invoices</h2><p class="hint">Orders stay here until the invoice email is successfully sent.</p></div>
+      <button id="customer-invoice-refresh" class="btn btn-ghost btn-small" type="button">Refresh</button></div>
+    <p id="customer-invoice-count" class="hint">Loading invoice queue…</p>
+    <div id="customer-invoice-queue" class="customer-notify-list" aria-live="polite"></div>
+  </section>
+  <section id="customer-section-posters" class="customer-workspace-section" hidden>
+    <div class="poster-workspace-card"><div><p class="eyebrow">CUSTOMER CAMPAIGNS</p><h2>Create a poster</h2>
+      <p class="hint">Choose customers, customize a poster, then email it as an image attachment.</p></div>
+      <button id="open-poster-dialog" class="btn poster-launch-button" type="button" aria-label="Select customers and create a poster">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+        <span>Design &amp; send poster</span>
+      </button>
+    </div>
+  </section>
+</div>
+<dialog id="customer-history-dialog" class="customer-history-dialog" aria-labelledby="customer-history-title">
+  <div class="customer-history-dialog-head">
+    <div><p class="eyebrow">CUSTOMER COMMUNICATIONS</p><h2 id="customer-history-title">Sent customer messages</h2>
+      <p class="hint">Sent email and messages accepted into the WhatsApp queue.</p></div>
+    <button class="icon-btn" id="customer-history-close" type="button" aria-label="Close sent messages">×</button>
+  </div>
+  <div id="customer-history-alert" class="alert" role="status" hidden></div>
+  <div class="customer-notify-actions customer-history-actions">
+    <button class="btn btn-ghost" id="customer-history-refresh" type="button">Refresh</button>
+    <button class="btn" id="customer-history-export" type="button">Download Excel report</button>
+  </div>
+  <p id="customer-history-count" class="hint">Open sent messages to load history.</p>
+  <div id="customer-history-list" class="customer-notify-list" aria-live="polite"></div>
+</dialog>
+<dialog id="customer-invoice-dialog" class="customer-invoice-dialog" aria-labelledby="customer-invoice-title">
+  <div class="customer-history-dialog-head">
+    <h2 id="customer-invoice-title">Order invoice</h2>
+    <button class="icon-btn" id="customer-invoice-close" type="button" aria-label="Close invoice">×</button>
+  </div>
+  <div class="customer-invoice-actions">
+    <button class="btn" id="customer-invoice-print" type="button">Print invoice</button>
+  </div>
+  <iframe id="customer-invoice-frame" title="Order invoice preview"></iframe>
+</dialog>
+<dialog id="customer-poster-dialog" class="customer-poster-dialog" aria-labelledby="customer-poster-title">
+  <div class="customer-history-dialog-head"><div><h2 id="customer-poster-title">Customize customer poster</h2><p class="hint">Select one or more customers and edit the design.</p></div>
+    <button class="icon-btn" id="customer-poster-close" type="button" aria-label="Close poster editor">×</button></div>
+  <div id="customer-poster-alert" class="alert" role="status" hidden></div>
+  <div class="customer-poster-editor">
+    <section class="customer-poster-controls">
+      <label class="field"><span>Find customers</span><input id="poster-customer-search" type="search" placeholder="Name, phone, or email"></label>
+      <label class="customer-notify-select-all"><input id="poster-select-all" type="checkbox"> Select visible customers</label>
+      <div id="poster-customer-results" class="poster-customer-results"></div>
+      <label class="field"><span>Headline</span><input id="poster-headline" maxlength="80" value="A little something for you"></label>
+      <label class="field"><span>Message</span><textarea id="poster-message" rows="3" maxlength="300">Thank you for being part of our community!</textarea></label>
+      <div class="poster-color-fields"><label class="field"><span>Background</span><input id="poster-background" type="color" value="#f5e8d7"></label>
+        <label class="field"><span>Text color</span><input id="poster-foreground" type="color" value="#30251e"></label></div>
+      <p id="poster-selection-count" class="hint">No customers selected</p>
+      <button id="send-poster-btn" class="btn" type="button" disabled>Email poster to selected</button>
+    </section>
+    <div class="poster-preview-wrap"><canvas id="customer-poster-canvas" width="900" height="1200" aria-label="Poster preview"></canvas></div>
+  </div>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/pages/customer_notify.js') }}"></script>
+<script src="{{ url_for('static', filename='js/pages/customer_notify_history.js') }}"></script>
+<script src="{{ url_for('static', filename='js/pages/customer_notify_workspace.js') }}"></script>
+{% endblock %}

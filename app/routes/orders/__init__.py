@@ -1,6 +1,7 @@
 """Authenticated, store-scoped order management API."""
 import csv
 import hashlib
+from html import escape
 import io
 import json
 import re
@@ -33,6 +34,7 @@ from app.models import (
     ShipmentTrackingEvent,
     StockMovement,
     Store,
+    WhatsAppMessage,
 )
 
 order_bp = Blueprint("order", __name__, url_prefix="/order")
@@ -49,8 +51,8 @@ PAYMENT_STATUSES = (
 )
 DELIVERY_METHODS = ("delivery", "local_handover", "customer_pickup")
 STATUS_TRANSITIONS = {
-    "draft": {"new", "confirmed", "cancelled"},
-    "new": {"confirmed", "cancelled"},
+    "draft": {"new", "confirmed", "ready_to_pack", "cancelled"},
+    "new": {"confirmed", "ready_to_pack", "cancelled"},
     "confirmed": {"processing", "cancelled", "failed"},
     "processing": {"ready_to_pack", "cancelled", "failed"},
     "ready_to_pack": {"packed", "cancelled", "failed"},
@@ -295,6 +297,89 @@ def _address_snapshot(order, customer, payload, delivery_method):
         setattr(order, key, value)
 
 
+def _shipping_label_snapshot(order, store, payload, item_data):
+    parcel = payload.get("parcel") or {}
+    if not isinstance(parcel, dict):
+        raise ValueError("parcel must be an object")
+
+    def measurement(key, maximum):
+        value = parcel.get(key)
+        if value in (None, ""):
+            return None
+        try:
+            number = Decimal(str(value))
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValueError(f"Parcel {key} must be a positive number") from None
+        if not number.is_finite() or number <= 0 or number > maximum:
+            raise ValueError(f"Parcel {key} must be greater than 0 and no more than {maximum}")
+        return str(number.normalize())
+
+    weight = measurement("weight", Decimal("500")) or "0.5"
+    provider = _text(payload.get("shipping_provider"), "shipping provider", 50)
+    service_code = _text(payload.get("shipping_service"), "shipping service", 50)
+    service_names = {
+        "SP": "Speed Post", "BP": "Business Parcel",
+        "RL": "Registered Letter", "RP": "Registered Parcel",
+    }
+    provider_names = {"indiapost": "India Post", "dtdc": "DTDC"}
+    if provider and provider != "indiapost":
+        service_name = provider_names.get(provider, provider.upper()) + " parcel service"
+    else:
+        service_name = service_names.get(service_code, "Demo shipping service")
+    shipment_barcode = f"DEMO-AWB-{order.id:010d}"
+    return {
+        "version": 1,
+        "label_type": "demo",
+        "created_at": order.created_at.isoformat() if order.created_at else datetime.now(timezone.utc).isoformat(),
+        "order": {"number": order.order_number, "barcode": order.order_number},
+        "carrier": {
+            "mode": "demo",
+            "provider": provider,
+            "courier_name": provider_names.get(provider),
+            "service_code": service_code,
+            "service_name": service_name,
+            "tracking_number": shipment_barcode,
+            "label_id": None,
+            "label_url": None,
+        },
+        "barcodes": {
+            "order": {"symbology": "CODE39", "value": order.order_number},
+            "shipment": {"symbology": "CODE39", "value": shipment_barcode},
+        },
+        "sender": {
+            "name": store.name,
+            "contact_name": store.owner_name,
+            "phone": store.contact_number,
+            "email": store.seller.email if store.seller else None,
+            "address": store.address,
+        },
+        "recipient": {
+            "name": order.shipping_name,
+            "phone": order.shipping_phone,
+            "email": order.shipping_email,
+            "address": order.shipping_address,
+            "city": order.shipping_city,
+            "state": order.shipping_state,
+            "pincode": order.shipping_pincode,
+            "country": order.shipping_country,
+        },
+        "parcel": {
+            "weight": weight,
+            "weight_unit": "kg",
+            "length": measurement("length", Decimal("500")),
+            "width": measurement("width", Decimal("500")),
+            "height": measurement("height", Decimal("500")),
+            "dimension_unit": "cm",
+        },
+        "items": [{
+            "name": row.get("product_name") or row["product"].name,
+            "sku": row.get("sku"),
+            "variation": row["variation_snapshot"],
+            "quantity": row["quantity"],
+        } for row in item_data],
+    }
+
+
 def _item_data(store_id, raw):
     if not isinstance(raw, dict):
         raise ValueError("Each item must be an object")
@@ -487,7 +572,7 @@ def _status(order, new_status, seller_id, notes=None):
         return False
     if new_status not in STATUS_TRANSITIONS.get(current, set()):
         raise ValueError(f"Order cannot move from {current} to {new_status}")
-    if new_status == "confirmed":
+    if new_status in ("confirmed", "ready_to_pack"):
         _reserve_order(order)
     elif new_status in ("cancelled", "failed"):
         _release_order(order)
@@ -504,6 +589,7 @@ def _status(order, new_status, seller_id, notes=None):
     _activity(order, seller_id, "status_changed", f"Order status changed from {current} to {new_status}.", {
         "previous_status": current, "new_status": new_status, "notes": notes,
     })
+    _queue_status_customer_update(order, seller_id)
     return True
 
 
@@ -555,6 +641,7 @@ def _json_order(order, include_history=False):
             "city": order.shipping_city, "state": order.shipping_state,
             "pincode": order.shipping_pincode, "country": order.shipping_country,
         },
+        "shipping_label": order.shipping_label_data,
         "notes": order.notes,
         "stock_reserved": order.stock_reserved,
         "created_at": order.created_at.isoformat() if order.created_at else None,
@@ -624,10 +711,309 @@ def _json_communication(row):
     return {
         "id": row.id, "channel": row.channel, "recipient": row.recipient,
         "message": row.message_content, "order_stage": row.order_stage,
+        "order_id": row.order_id, "order_number": row.order.order_number if row.order else "",
+        "customer_name": row.customer.name if row.customer else (row.order.shipping_name if row.order else "Customer"),
         "sending_status": row.sending_status, "delivery_status": row.delivery_status,
         "provider_message_id": row.provider_message_id, "failure_reason": row.failure_reason,
         "initiated_at": row.initiated_at.isoformat(),
     }
+
+
+def _queue_status_customer_update(order, seller_id):
+    """Store a per-channel draft whenever an order changes status."""
+    store = order.store
+    customer = order.customer
+    if customer and customer.order_updates_opt_out:
+        return
+    # Prefer the saved customer profile, but fall back to the order's address
+    # snapshot when that profile is missing a contact method.
+    email = (customer.email if customer else None) or order.shipping_email
+    phone = (customer.phone if customer else None) or order.shipping_phone
+    message = _message_for(order, store, order.status)
+    for channel, recipient in (("email", email), ("whatsapp", phone)):
+        if not recipient:
+            continue
+        key = f"auto:{order.id}:{order.status}:{channel}"
+        if CustomerCommunication.query.filter_by(store_id=store.id, idempotency_key=key).first():
+            continue
+        record = CustomerCommunication(
+            store_id=store.id,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            channel=channel,
+            recipient=recipient,
+            message_content=message,
+            order_stage=order.status,
+            sending_status="pending",
+            delivery_status="unknown",
+            idempotency_key=key,
+            initiated_by=seller_id,
+        )
+        order.communications.append(record)
+
+
+@order_bp.route("/communications", methods=["GET"])
+@jwt_required()
+def list_customer_updates():
+    store = _store()
+    if not store:
+        return _error("Store not found", 404)
+    status = request.args.get("status", "all").strip().lower()
+    if status not in {"all", "history", "pending", "queued", "sent", "failed"}:
+        return _error("Unsupported message status")
+    query = CustomerCommunication.query.filter_by(store_id=store.id).options(
+        selectinload(CustomerCommunication.order).selectinload(Order.customer),
+    )
+    if status == "history":
+        query = query.filter(CustomerCommunication.sending_status.in_(("sent", "queued")))
+    elif status != "all":
+        query = query.filter(CustomerCommunication.sending_status == status)
+    rows = query.order_by(CustomerCommunication.initiated_at.desc()).limit(10000 if status == "history" else 500).all()
+    return jsonify(messages=[_json_communication(row) for row in rows], count=len(rows))
+
+
+@order_bp.route("/communications/export", methods=["GET"])
+@jwt_required()
+def export_customer_communication_history():
+    store = _store()
+    if not store:
+        return _error("Store not found", 404)
+    rows = CustomerCommunication.query.filter(
+        CustomerCommunication.store_id == store.id,
+        CustomerCommunication.sending_status.in_(("sent", "queued")),
+    ).options(
+        selectinload(CustomerCommunication.order),
+        selectinload(CustomerCommunication.customer),
+    ).order_by(CustomerCommunication.initiated_at.desc()).limit(10000).all()
+    try:
+        from openpyxl import Workbook
+    except ImportError:
+        return _error("XLSX support is unavailable; install openpyxl", 503)
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Sent Customer Messages"
+    sheet.append([
+        "Message ID", "Order ID", "Customer", "Channel", "Recipient", "Order Stage",
+        "Message", "Send Status", "Delivery Status", "Provider Reference", "Sent At",
+    ])
+    for row in rows:
+        sheet.append([_spreadsheet_safe(value) for value in (
+            row.id,
+            row.order.order_number if row.order else row.order_id,
+            row.customer.name if row.customer else (row.order.shipping_name if row.order else "Customer"),
+            row.channel,
+            row.recipient,
+            row.order_stage,
+            row.message_content,
+            row.sending_status,
+            row.delivery_status,
+            row.provider_message_id or "",
+            row.initiated_at.isoformat() if row.initiated_at else "",
+        )])
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+    output = io.BytesIO()
+    workbook.save(output)
+    response = make_response(output.getvalue())
+    response.headers["Content-Type"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    response.headers["Content-Disposition"] = 'attachment; filename="customer-messages.xlsx"'
+    return response
+
+
+@order_bp.route("/invoices/queue", methods=["GET"])
+@jwt_required()
+def invoice_queue():
+    store = _store()
+    if not store:
+        return _error("Store not found", 404)
+    orders = Order.query.filter_by(store_id=store.id, status="ready_to_pack").options(
+        selectinload(Order.customer), selectinload(Order.items),
+    ).order_by(Order.created_at.asc()).limit(1000).all()
+    order_ids = [order.id for order in orders]
+    sent_ids = set()
+    if order_ids:
+        sent_ids = {
+            row.order_id for row in CustomerCommunication.query.filter(
+                CustomerCommunication.store_id == store.id,
+                CustomerCommunication.order_id.in_(order_ids),
+                CustomerCommunication.idempotency_key.like("invoice:%:email"),
+                CustomerCommunication.sending_status == "sent",
+            ).all()
+        }
+    queued = [order for order in orders if order.id not in sent_ids]
+    return jsonify(orders=[{
+        "id": order.id,
+        "order_number": order.order_number,
+        "customer_name": order.customer.name if order.customer else order.shipping_name,
+        "email": (order.customer.email if order.customer else None) or order.shipping_email,
+        "total_amount": str(order.total_amount or 0),
+        "created_at": order.created_at.isoformat() if order.created_at else None,
+        "item_count": sum(item.quantity for item in order.items),
+        "invoice_status": next((
+            row.sending_status for row in reversed(order.communications)
+            if row.idempotency_key == f"invoice:{order.id}:email"
+        ), "not_sent"),
+    } for order in queued], count=len(queued))
+
+
+@order_bp.route("/invoices/<int:order_id>/send", methods=["POST"])
+@jwt_required()
+def send_order_invoice(order_id):
+    store = _store()
+    order = _load_order(store.id, order_id) if store else None
+    if not order:
+        return _error("Order not found", 404)
+    if order.status != "ready_to_pack":
+        return _error("Invoices can be sent from the Ready to pack queue only", 409)
+    customer = order.customer
+    recipient = (customer.email if customer else None) or order.shipping_email
+    if not recipient:
+        return _error("This order has no customer email address", 409)
+    if not all(current_app.config.get(key) for key in (
+        "ORDER_MAIL_USERNAME", "ORDER_MAIL_PASSWORD", "ORDER_MAIL_DEFAULT_SENDER",
+    )):
+        return _error("Order email is not configured. Set up email delivery before sending invoices.", 503)
+
+    key = f"invoice:{order.id}:email"
+    record = CustomerCommunication.query.filter_by(store_id=store.id, idempotency_key=key).first()
+    if record and record.sending_status == "sent":
+        return _error("This invoice has already been sent", 409)
+    if record:
+        record.sending_status = "pending"
+        record.failure_reason = None
+        record.recipient = recipient
+    else:
+        record = CustomerCommunication(
+            store_id=store.id, order_id=order.id, customer_id=order.customer_id,
+            channel="email", recipient=recipient, message_content=f"Invoice for order {order.order_number}",
+            order_stage=order.status, sending_status="pending", delivery_status="unknown",
+            idempotency_key=key, initiated_by=int(get_jwt_identity()),
+        )
+        db.session.add(record)
+        db.session.flush()
+
+    invoice_rows = "".join(
+        "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
+            escape(item.product_name), item.quantity, escape(str(item.unit_price)), escape(str(item.line_total)),
+        ) for item in order.items
+    )
+    invoice_html = (
+        "<!doctype html><html><head><meta charset='utf-8'><title>Invoice {}</title>"
+        "<style>body{{font:14px Arial,sans-serif;color:#222;padding:28px}}table{{width:100%;border-collapse:collapse}}"
+        "th,td{{padding:10px;border-bottom:1px solid #ddd;text-align:left}}.total{{text-align:right;font-size:18px;margin-top:20px}}"
+        "</style></head><body><h1>{}</h1><p>{}</p><h2>Bill to: {}</h2><p>{}</p>"
+        "<table><thead><tr><th>Product</th><th>Qty</th><th>Unit price</th><th>Total</th></tr></thead>"
+        "<tbody>{}</tbody></table><p class='total'>Invoice total: {} {}</p></body></html>"
+    ).format(
+        escape(order.order_number), escape(store.name), escape(order.order_number),
+        escape(customer.name if customer else order.shipping_name or "Customer"),
+        escape(order.shipping_address or ""), invoice_rows,
+        escape(order.currency or "INR"), escape(str(order.total_amount or 0)),
+    )
+    from app.services.order_email import send_order_update_email
+    ok, reason = send_order_update_email(
+        recipient,
+        f"Invoice {order.order_number} from {store.name}",
+        f"Your invoice for order {order.order_number} is attached.",
+        store.name,
+        attachment=(invoice_html.encode("utf-8"), f"invoice-{order.order_number}.html", "text", "html"),
+    )
+    record.sending_status = "sent" if ok else "failed"
+    record.delivery_status = "unknown" if ok else "failed"
+    record.failure_reason = None if ok else reason
+    record.initiated_by = int(get_jwt_identity())
+    _activity(order, int(get_jwt_identity()), "invoice_sent" if ok else "invoice_send_failed",
+              "Invoice emailed to customer." if ok else "Invoice email failed.", {"communication_id": record.id})
+    db.session.commit()
+    return jsonify(message=_json_communication(record)), 200 if ok else 502
+
+
+def _dispatch_queued_update(row, seller_id):
+    if row.sending_status != "pending":
+        raise ValueError(f"Message {row.id} is not waiting to send")
+    if row.customer and row.customer.order_updates_opt_out:
+        row.sending_status = "failed"
+        row.failure_reason = "Customer has opted out of order updates"
+    elif row.channel == "email":
+        ok, reason = _send_email(
+            row.recipient,
+            f"{row.store.name} order update · {row.order.order_number}",
+            row.message_content,
+            row.store.name,
+        )
+        row.sending_status = "sent" if ok else "failed"
+        row.delivery_status = "unknown" if ok else "failed"
+        row.failure_reason = None if ok else reason
+    elif row.channel == "whatsapp":
+        from app.services.whatsapp import normalize_phone
+        phone = normalize_phone(row.recipient)
+        if not phone:
+            row.sending_status = "failed"
+            row.failure_reason = "Customer phone number is not valid for WhatsApp"
+        else:
+            queued = WhatsAppMessage(
+                store_id=row.store_id,
+                seller_id=seller_id,
+                phone_number=phone,
+                direction="outbound",
+                message_type="text",
+                message_content=row.message_content,
+                processing_status="queued",
+            )
+            db.session.add(queued)
+            db.session.flush()
+            row.provider_message_id = f"queued:{queued.id}"
+            row.sending_status = "queued"
+            row.failure_reason = None
+    else:
+        row.sending_status = "failed"
+        row.failure_reason = "Unsupported communication channel"
+    state = "sent" if row.sending_status == "sent" else "queued" if row.sending_status == "queued" else "failed"
+    _activity(
+        row.order, seller_id,
+        "customer_message_sent" if state == "sent" else "customer_message_queued" if state == "queued" else "customer_message_failed",
+        f"{row.channel.capitalize()} update {row.sending_status}.",
+        {"communication_id": row.id, "channel": row.channel},
+    )
+    return row
+
+
+@order_bp.route("/communications/send", methods=["POST"])
+@jwt_required()
+def send_queued_customer_updates():
+    store = _store()
+    if not store:
+        return _error("Store not found", 404)
+    try:
+        raw_ids = _body().get("message_ids")
+        if not isinstance(raw_ids, list) or not raw_ids:
+            raise ValueError("Select at least one queued message")
+        ids = list(dict.fromkeys(int(value) for value in raw_ids))
+        if len(ids) > 100:
+            raise ValueError("Send no more than 100 messages at once")
+        rows = CustomerCommunication.query.filter(
+            CustomerCommunication.store_id == store.id,
+            CustomerCommunication.id.in_(ids),
+        ).options(selectinload(CustomerCommunication.order).selectinload(Order.customer)).all()
+        if len(rows) != len(ids):
+            raise ValueError("One or more messages could not be found")
+        if any(row.sending_status != "pending" for row in rows):
+            raise ValueError("One or more messages are no longer waiting to send. Refresh the queue.")
+        seller_id = int(get_jwt_identity())
+        result = [_json_communication(_dispatch_queued_update(row, seller_id)) for row in rows]
+        db.session.commit()
+    except (ValueError, TypeError) as exc:
+        db.session.rollback()
+        return _error(str(exc))
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Unable to send queued customer updates")
+        return _error("One or more messages could not be sent", 500)
+    return jsonify(messages=result, summary={
+        "sent": sum(row["sending_status"] == "sent" for row in result),
+        "queued": sum(row["sending_status"] == "queued" for row in result),
+        "failed": sum(row["sending_status"] == "failed" for row in result),
+    })
 
 
 def _load_order(store_id, order_id, lock=False):
@@ -681,6 +1067,7 @@ def _apply_order_search(query, store_id, search):
         Order.id.in_(item_orders),
         Order.id.in_(product_orders),
         Order.id.in_(shipment_orders),
+        func.cast(Order.shipping_label_data, db.String).ilike(term),
     ))
 
 
@@ -753,6 +1140,8 @@ def order_dashboard():
                     line_total=item["line_total"],
                 ))
             db.session.flush()
+            if initial_status != "draft" and delivery_method == "delivery":
+                order.shipping_label_data = _shipping_label_snapshot(order, store, data, item_data)
             seller_id = int(get_jwt_identity())
             for task_key, label in PACKING_TASKS:
                 db.session.add(OrderPackingTask(order_id=order.id, task_key=task_key, label=label))
@@ -762,7 +1151,7 @@ def order_dashboard():
             ))
             _activity(order, seller_id, "order_created", f"Order {order.order_number} created.")
             if initial_status == "new":
-                _status(order, "confirmed", seller_id, "Order confirmed on creation")
+                _status(order, "ready_to_pack", seller_id, "Order details completed; ready for packing")
             initial_payment = _money(data.get("initial_payment"), "initial payment")
             if initial_payment > 0:
                 if initial_payment > total:
@@ -822,13 +1211,15 @@ def order_dashboard():
     search = (request.args.get("search") or "").strip()
     if search:
         query = _apply_order_search(query, store.id, search)
-    total = query.distinct().count()
+    # Avoid DISTINCT across every Order column: PostgreSQL's JSON type has no
+    # equality operator, so adding JSON label data makes that query fail.
+    total = query.count()
     orders = query.options(
         selectinload(Order.customer),
         selectinload(Order.items).selectinload(OrderItem.product),
         selectinload(Order.payments),
         selectinload(Order.shipments).selectinload(Shipment.tracking_events),
-    ).order_by(Order.created_at.desc(), Order.id.desc()).distinct().offset(
+    ).order_by(Order.created_at.desc(), Order.id.desc()).offset(
         (page - 1) * per_page
     ).limit(per_page).all()
     response_rows = [_json_order(order) for order in orders]
@@ -886,6 +1277,126 @@ def update_packing_checklist(order_id):
     return jsonify(order=_json_order(order, include_history=True))
 
 
+@order_bp.route("/<int:order_id>/packing-details", methods=["PATCH"])
+@jwt_required()
+def update_packing_details(order_id):
+    store = _store()
+    order = _load_order(store.id, order_id, lock=True) if store else None
+    if not order:
+        return _error("Order not found", 404)
+    if order.status not in ("ready_to_pack", "packed"):
+        return _error("Package details can be edited when an order is ready to pack or packed", 409)
+    try:
+        data = _body()
+        parcel = data.get("parcel")
+        if not isinstance(parcel, dict):
+            raise ValueError("parcel must be an object")
+        snapshot = order.shipping_label_data or _shipping_label_snapshot(order, store, {"parcel": {}}, [{
+            "product_name": item.product_name,
+            "variation_snapshot": item.variation_snapshot,
+            "quantity": item.quantity,
+        } for item in order.items])
+        snapshot = dict(snapshot)
+        saved_parcel = dict(snapshot.get("parcel") or {})
+        for key, maximum in (("weight", Decimal("500")), ("length", Decimal("500")), ("width", Decimal("500")), ("height", Decimal("500"))):
+            if key not in parcel:
+                continue
+            value = parcel[key]
+            if value in (None, ""):
+                saved_parcel[key] = None if key != "weight" else "0.5"
+                continue
+            try:
+                number = Decimal(str(value))
+            except (InvalidOperation, TypeError, ValueError):
+                raise ValueError(f"Parcel {key} must be a positive number") from None
+            if not number.is_finite() or number <= 0 or number > maximum:
+                raise ValueError(f"Parcel {key} must be greater than 0 and no more than {maximum}")
+            saved_parcel[key] = str(number.normalize())
+        saved_parcel["weight_unit"] = parcel.get("weight_unit", saved_parcel.get("weight_unit", "kg"))
+        saved_parcel["dimension_unit"] = parcel.get("dimension_unit", saved_parcel.get("dimension_unit", "cm"))
+        if saved_parcel["weight_unit"] not in ("kg", "g") or saved_parcel["dimension_unit"] not in ("cm", "in"):
+            raise ValueError("Use kg or g for weight and cm or in for dimensions")
+        snapshot["parcel"] = saved_parcel
+        snapshot["package_type"] = _text(data.get("package_type"), "package type", 60)
+        snapshot["packing_material"] = _text(data.get("packing_material"), "packing material", 100)
+        snapshot["packing_notes"] = _text(data.get("packing_notes"), "packing notes", 1000)
+        order.shipping_label_data = snapshot
+        _activity(order, int(get_jwt_identity()), "packing_details_updated", "Package details updated.", {
+            "package_type": snapshot["package_type"],
+        })
+        db.session.commit()
+    except ValueError as exc:
+        db.session.rollback()
+        return _error(str(exc))
+    return jsonify(order=_json_order(order, include_history=True), message="Package details saved.")
+
+
+@order_bp.route("/<int:order_id>/packing-complete", methods=["POST"])
+@jwt_required()
+def complete_order_packing(order_id):
+    store = _store()
+    order = _load_order(store.id, order_id, lock=True) if store else None
+    if not order:
+        return _error("Order not found", 404)
+    if order.status not in ("ready_to_pack", "packed"):
+        return _error("Only orders ready to pack can be marked packed", 409)
+    try:
+        data = _body()
+        channels = data.get("channels", [])
+        if not isinstance(channels, list) or any(channel not in ("email", "whatsapp") for channel in channels):
+            raise ValueError("Select email, WhatsApp, or both")
+        channels = list(dict.fromkeys(channels))
+        key = None
+        if channels:
+            key = _text(data.get("idempotency_key"), "idempotency_key", 80, required=True)
+            if not re.fullmatch(r"[A-Za-z0-9._:-]+", key):
+                raise ValueError("idempotency_key contains unsupported characters")
+        message = _text(data.get("message"), "message", 5000)
+        parcel = data.get("parcel")
+        if not isinstance(parcel, dict):
+            raise ValueError("parcel must be an object")
+        snapshot = order.shipping_label_data or _shipping_label_snapshot(order, store, {"parcel": {}}, [{
+            "product_name": item.product_name,
+            "variation_snapshot": item.variation_snapshot,
+            "quantity": item.quantity,
+        } for item in order.items])
+        snapshot = dict(snapshot)
+        saved_parcel = dict(snapshot.get("parcel") or {})
+        for key in ("weight", "length", "width", "height"):
+            if key in parcel:
+                value = parcel[key]
+                if value in (None, ""):
+                    saved_parcel[key] = None if key != "weight" else "0.5"
+                else:
+                    try:
+                        number = Decimal(str(value))
+                    except (InvalidOperation, TypeError, ValueError):
+                        raise ValueError(f"Parcel {key} must be a positive number") from None
+                    if not number.is_finite() or number <= 0 or number > Decimal("500"):
+                        raise ValueError(f"Parcel {key} must be greater than 0 and no more than 500")
+                    saved_parcel[key] = str(number.normalize())
+        saved_parcel["weight_unit"] = parcel.get("weight_unit", saved_parcel.get("weight_unit", "kg"))
+        saved_parcel["dimension_unit"] = parcel.get("dimension_unit", saved_parcel.get("dimension_unit", "cm"))
+        if saved_parcel["weight_unit"] not in ("kg", "g") or saved_parcel["dimension_unit"] not in ("cm", "in"):
+            raise ValueError("Use kg or g for weight and cm or in for dimensions")
+        snapshot["parcel"] = saved_parcel
+        snapshot["package_type"] = _text(data.get("package_type"), "package type", 60)
+        snapshot["packing_material"] = _text(data.get("packing_material"), "packing material", 100)
+        snapshot["packing_notes"] = _text(data.get("packing_notes"), "packing notes", 1000)
+        order.shipping_label_data = snapshot
+        if order.status == "ready_to_pack":
+            _status(order, "packed", int(get_jwt_identity()), "Packed from the packing workspace.")
+        db.session.commit()
+        communications = []
+        if channels:
+            communications = _send_updates(order, store, channels, message or _message_for(order, store, "packed"), key, int(get_jwt_identity()))
+    except ValueError as exc:
+        db.session.rollback()
+        return _error(str(exc))
+    return jsonify(order=_json_order(order, include_history=True), communications=communications,
+                   message="Order marked packed. Customer update results are shown below.")
+
+
 @order_bp.route("/<int:order_id>", methods=["GET", "PATCH"])
 @jwt_required()
 def order_detail(order_id):
@@ -928,6 +1439,12 @@ def update_order_status(order_id):
         data = _body()
         status = _text(data.get("status"), "status", 30, required=True).lower()
         changed = _status(order, status, int(get_jwt_identity()), _text(data.get("notes"), "notes", 1000))
+        if changed and status == "confirmed" and order.delivery_method == "delivery" and not order.shipping_label_data:
+            order.shipping_label_data = _shipping_label_snapshot(order, store, {"parcel": {}}, [{
+                "product_name": item.product_name,
+                "variation_snapshot": item.variation_snapshot,
+                "quantity": item.quantity,
+            } for item in order.items])
         db.session.commit()
     except ValueError as exc:
         db.session.rollback()
@@ -1258,8 +1775,26 @@ def _send_updates(order, store, channels, message, idempotency_key, seller_id, r
             record.sending_status = "failed"
             record.failure_reason = "Customer has opted out of order updates"
         elif channel == "whatsapp":
-            record.sending_status = "failed"
-            record.failure_reason = "WhatsApp Business connection is not configured. Connect WhatsApp before sending."
+            from app.services.whatsapp import normalize_phone
+            phone = normalize_phone(recipient)
+            if not phone:
+                record.sending_status = "failed"
+                record.failure_reason = "Customer phone number is not valid for WhatsApp"
+            else:
+                queued = WhatsAppMessage(
+                    store_id=store.id,
+                    seller_id=seller_id,
+                    phone_number=phone,
+                    direction="outbound",
+                    message_type="text",
+                    message_content=message,
+                    processing_status="queued",
+                )
+                db.session.add(queued)
+                db.session.flush()
+                record.provider_message_id = f"queued:{queued.id}"
+                record.sending_status = "queued"
+                record.failure_reason = None
         elif channel == "email":
             ok, reason = _send_email(
                 recipient,
@@ -1273,7 +1808,8 @@ def _send_updates(order, store, channels, message, idempotency_key, seller_id, r
         else:
             record.sending_status = "failed"
             record.failure_reason = "Unsupported communication channel"
-        _activity(order, seller_id, "customer_message_sent" if record.sending_status == "sent" else "customer_message_failed",
+        activity_state = "sent" if record.sending_status == "sent" else "queued" if record.sending_status == "queued" else "failed"
+        _activity(order, seller_id, "customer_message_sent" if activity_state == "sent" else "customer_message_queued" if activity_state == "queued" else "customer_message_failed",
                   f"{channel.capitalize()} update {record.sending_status}.", {"communication_id": record.id, "channel": channel})
         output.append(_json_communication(record))
     db.session.commit()
@@ -1614,12 +2150,135 @@ def order_document(order_id, document_type):
     order = _load_order(store.id, order_id) if store else None
     if not order:
         return _error("Order not found", 404)
-    if document_type not in ("invoice", "packing-slip"):
-        return _error("Document type must be invoice or packing-slip")
+    if document_type not in ("invoice", "shipping-label"):
+        return _error("Document type must be invoice or shipping-label")
     from flask import render_template_string
     detail = _json_order(order, include_history=True)
     customer = detail["customer"]
     shipping = detail["shipping"]
+    if document_type == "shipping-label":
+        if order.delivery_method != "delivery":
+            return _error("Shipping labels are only available for delivery orders", 409)
+        label = order.shipping_label_data
+        if not label:
+            label = _shipping_label_snapshot(order, order.store, {"parcel": {}}, [{
+                "product_name": item.product_name,
+                "variation_snapshot": item.variation_snapshot,
+                "quantity": item.quantity,
+            } for item in order.items])
+        # Older saved labels may predate some fields used by the print template.
+        # Normalize the nested objects so missing values render as blanks instead
+        # of raising a Jinja UndefinedError while printing.
+        if not isinstance(label, dict):
+            label = {}
+        label.setdefault("order", {})
+        label.setdefault("carrier", {})
+        label.setdefault("barcodes", {})
+        label.setdefault("sender", {})
+        label.setdefault("recipient", {})
+        label.setdefault("parcel", {})
+        label.setdefault("items", [])
+        for section in ("order", "carrier", "barcodes", "sender", "recipient", "parcel"):
+            if not isinstance(label[section], dict):
+                label[section] = {}
+        label.setdefault("created_at", order.created_at.isoformat() if order.created_at else datetime.now(timezone.utc).isoformat())
+        label["order"].setdefault("number", order.order_number)
+        label["carrier"].setdefault("service_name", "Shipping")
+        label["carrier"].setdefault("tracking_number", "")
+        label["carrier"].setdefault("label_url", None)
+        label["carrier"].setdefault("courier_name", None)
+        label["carrier"].setdefault("provider", None)
+        label["carrier"].setdefault("mode", "demo")
+        label.setdefault("label_type", "demo")
+        label["barcodes"].setdefault("order", {"value": label["order"]["number"]})
+        label["barcodes"].setdefault("shipment", {"value": label["carrier"]["tracking_number"] or f"DEMO-AWB-{order.id:010d}"})
+        for kind in ("order", "shipment"):
+            if not isinstance(label["barcodes"].get(kind), dict):
+                label["barcodes"][kind] = {"value": ""}
+            label["barcodes"][kind].setdefault("value", "")
+        label["barcodes"]["order"]["value"] = _code39_text(label["barcodes"]["order"]["value"] or label["order"]["number"])
+        label["barcodes"]["shipment"]["value"] = _code39_text(label["barcodes"]["shipment"]["value"] or label["carrier"]["tracking_number"] or f"DEMO-AWB-{order.id:010d}")
+        real_shipment = Shipment.query.filter(
+            Shipment.order_id == order.id,
+            Shipment.booking_status.in_(("booked", "manual_confirmed")),
+            Shipment.tracking_number.isnot(None),
+        ).order_by(Shipment.id.desc()).first()
+        if real_shipment:
+            label["label_type"] = "carrier"
+            label["carrier"].update({
+                "mode": "carrier",
+                "provider": real_shipment.provider,
+                "courier_name": real_shipment.courier_name,
+                "service_name": real_shipment.service_name or label["carrier"].get("service_name"),
+                "tracking_number": real_shipment.tracking_number,
+                "label_id": real_shipment.label_id,
+                "label_url": real_shipment.label_url,
+            })
+            label["barcodes"]["shipment"]["value"] = real_shipment.tracking_number
+        if order.shipping_label_data != label:
+            order.shipping_label_data = label
+            db.session.commit()
+        html = render_template_string(
+            """<!doctype html><html lang="en"><head><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Package label · {{ label.order.number }}</title>
+            <style>
+            *{box-sizing:border-box}body{margin:0;background:#eef1f5;color:#17202a;font:10px/1.25 Arial,sans-serif}
+            .toolbar{max-width:760px;margin:18px auto;display:flex;justify-content:flex-end;gap:8px}
+            button,.carrier-link{border:0;border-radius:6px;background:#152238;color:#fff;padding:10px 16px;font-weight:700;text-decoration:none;cursor:pointer}
+            .label{width:4in;height:6in;margin:0 auto 24px;padding:.16in;background:#fff;border:1px solid #c8ced8;box-shadow:0 8px 30px #15223820;overflow:hidden}
+            header{display:flex;justify-content:space-between;gap:8px;border-bottom:2px solid #152238;padding-bottom:6px}
+            .brand{font-size:16px;font-weight:800;line-height:1.1;overflow-wrap:anywhere}.eyebrow{font-size:8px;letter-spacing:1px;text-transform:uppercase;color:#687386;font-weight:700}
+            .order-number{text-align:right;font-weight:800;font-size:11px;overflow-wrap:anywhere}.status{margin:6px 0;padding:4px 6px;border:1px solid #d89924;background:#fff7df;color:#704900;font-weight:800;text-align:center;font-size:8px;letter-spacing:.5px}
+            .status.carrier{border-color:#83b99c;background:#eaf7ef;color:#145c36}
+            .addresses{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:7px 0}.address{border:1px solid #d9dee7;padding:6px;min-height:60px;overflow-wrap:anywhere}.address h2,.parcel h2{margin:0 0 3px;font-size:8px;letter-spacing:.6px;text-transform:uppercase;color:#596579}.address strong{font-size:10px}.address p{margin:2px 0}
+            .parcel{border:1px solid #d9dee7;padding:6px;margin-bottom:6px}.parcel-grid,.totals{display:grid;grid-template-columns:repeat(2,1fr);gap:2px 8px}.parcel-grid span,.totals span{color:#596579}.parcel-grid strong,.totals strong{text-align:right;overflow-wrap:anywhere}
+            .items{margin:5px 0;padding:0;list-style:none;border-top:1px solid #e2e6ec}.items li{display:flex;justify-content:space-between;gap:6px;padding:2px 0;border-bottom:1px solid #e2e6ec}.items li span:first-child{overflow-wrap:anywhere}.items-title{margin:4px 0 2px;font-size:8px;text-transform:uppercase;letter-spacing:.5px;color:#596579}
+            .totals{padding:4px 6px;border:1px solid #d9dee7;margin:5px 0}.totals .grand-total{font-size:11px;font-weight:800;color:#17202a}
+            .barcode-list{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}.barcode-card{border:1px solid #aeb6c2;padding:4px;text-align:center;min-width:0}.barcode-card h2{font-size:7px;letter-spacing:.5px;margin:0 0 2px;color:#596579}.shipping-label-barcode{display:block;width:100%;height:34px;shape-rendering:crispEdges}.barcode-value{font:700 8px/1.1 monospace;letter-spacing:.3px;overflow-wrap:anywhere;margin-top:2px}
+            .packing-notes{margin:4px 0;color:#354154;font-size:8px;overflow-wrap:anywhere}.footer{display:flex;justify-content:space-between;gap:6px;margin-top:5px;padding-top:4px;border-top:1px solid #d9dee7;color:#596579;font-size:7px}
+            @page{size:4in 6in;margin:0}@media print{html,body{width:4in;height:6in;margin:0;background:#fff}.toolbar{display:none}.label{width:4in;height:6in;margin:0;border:0;box-shadow:none;page-break-after:avoid;overflow:hidden}}
+            </style></head><body><div class="toolbar"><button onclick="window.print()">Print package label</button>
+            {% if label.carrier.label_url %}<a class="carrier-link" href="{{ label.carrier.label_url }}" target="_blank" rel="noopener">Open carrier label</a>{% endif %}</div>
+            <main class="label"><header><div><div class="eyebrow">Sender</div><div class="brand">{{ label.sender.name }}</div></div>
+            <div class="order-number"><div class="eyebrow">Order</div>{{ label.order.number }}<br>{{ label.created_at[:10] }}</div></header>
+            <div class="status {{ 'carrier' if label.label_type == 'carrier' else '' }}">
+              {{ 'CARRIER LABEL · ' ~ (label.carrier.courier_name or label.carrier.provider or label.carrier.service_name) if label.label_type == 'carrier' else 'DEMO LABEL · COURIER SERVICE NOT BOOKED' }}
+            </div>
+            <section class="addresses"><article class="address"><h2>From</h2><strong>{{ label.sender.contact_name or label.sender.name }}</strong>
+            <p>{{ label.sender.address or 'Store address not set' }}</p><p>{{ label.sender.phone or '' }}{% if label.sender.email %} · {{ label.sender.email }}{% endif %}</p></article>
+            <article class="address"><h2>Ship to</h2><strong>{{ label.recipient.name or 'Recipient' }}</strong>
+            <p>{{ label.recipient.address or '' }}</p><p>{{ [label.recipient.city,label.recipient.state,label.recipient.pincode,label.recipient.country]|select|join(', ') }}</p>
+            <p>{{ label.recipient.phone or '' }}{% if label.recipient.email %} · {{ label.recipient.email }}{% endif %}</p></article></section>
+            <section class="parcel"><h2>Parcel details · {{ label.carrier.service_name or 'Shipping' }}</h2><div class="parcel-grid">
+            <span>Package</span><strong>{{ label.package_type or 'Parcel' }}</strong>
+            <span>Weight</span><strong>{{ label.parcel.weight }} {{ label.parcel.weight_unit }}</strong>
+            <span>Dimensions</span><strong>{% if label.parcel.length and label.parcel.width and label.parcel.height %}{{ label.parcel.length }} × {{ label.parcel.width }} × {{ label.parcel.height }} {{ label.parcel.dimension_unit }}{% else %}Not supplied{% endif %}</strong>
+            <span>Tracking / AWB</span><strong>{{ label.carrier.tracking_number }}</strong></div></section>
+            {% if label.packing_material %}<p class="packing-notes"><strong>Materials:</strong> {{ label.packing_material }}</p>{% endif %}
+            {% if label.packing_notes %}<p class="packing-notes"><strong>Packing notes:</strong> {{ label.packing_notes }}</p>{% endif %}
+            <h2 class="items-title">Order items</h2><ul class="items">{% for item in label["items"] %}<li><span>{{ item.name }}{% if item.variation %} · {{ item.variation }}{% endif %}{% if item.sku %}<small> · SKU {{ item.sku }}</small>{% endif %}</span><strong>× {{ item.quantity }}</strong></li>{% endfor %}</ul>
+            <section class="totals"><span>Subtotal</span><strong>{{ detail.subtotal }} {{ detail.currency }}</strong>
+            {% if detail.discount_amount and detail.discount_amount != '0' %}<span>Discount</span><strong>−{{ detail.discount_amount }} {{ detail.currency }}</strong>{% endif %}
+            {% if detail.tax_amount and detail.tax_amount != '0' %}<span>Tax</span><strong>{{ detail.tax_amount }} {{ detail.currency }}</strong>{% endif %}
+            <span>Shipping</span><strong>{{ detail.shipping_charge }} {{ detail.currency }}</strong>
+            <span>Payment</span><strong>{{ detail.payment_method|replace('_',' ')|title }} · {{ detail.payment_status|replace('_',' ')|title }}</strong>
+            <span>Paid / Due</span><strong>{{ detail.amount_paid }} / {{ detail.amount_due }} {{ detail.currency }}</strong>
+            <span class="grand-total">Order total</span><strong class="grand-total">{{ detail.total_amount }} {{ detail.currency }}</strong></section>
+            {% if detail.notes %}<p class="packing-notes"><strong>Order note:</strong> {{ detail.notes }}</p>{% endif %}
+            <section class="barcode-list"><article class="barcode-card"><h2>ORDER BARCODE</h2>{{ order_barcode|safe }}<div class="barcode-value">{{ label.barcodes.order.value }}</div></article>
+            <article class="barcode-card"><h2>{{ label.carrier.courier_name or 'SHIPMENT SERVICE' }} BARCODE</h2>{{ shipment_barcode|safe }}<div class="barcode-value">{{ label.barcodes.shipment.value }}</div></article></section>
+            <footer class="footer"><span>{{ label.sender.name }}{% if label.sender.phone %} · {{ label.sender.phone }}{% endif %}</span><span>Generated {{ label.created_at[:10] }}</span></footer>
+            </main></body></html>""",
+            label=label,
+            detail=detail,
+            order_barcode=_code39_svg(label["barcodes"]["order"]["value"]),
+            shipment_barcode=_code39_svg(label["barcodes"]["shipment"]["value"]),
+        )
+        response = make_response(html)
+        response.headers["Content-Type"] = "text/html; charset=utf-8"
+        response.headers["Content-Disposition"] = f'inline; filename="shipping-label-{order.order_number}.html"'
+        return response
     line_rows = "".join(
         "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
             _html(item["product_name"] + (f" — {item['variation']}" if item["variation"] else "")),
@@ -1655,23 +2314,65 @@ def order_document(order_id, document_type):
         {{ shipping.state or '' }} {{ shipping.pincode or '' }} {{ shipping.country or '' }}</p>
         <table><thead><tr><th>Product</th><th>Quantity</th><th>Unit price</th><th>Total</th></tr></thead>
         <tbody>{{ line_rows|safe }}</tbody></table>{{ totals|safe }}
-        {% if document_type == 'packing-slip' %}<p>Notes: {{ detail.notes or '' }}</p>{% endif %}
         </body></html>""",
-        title="Invoice" if document_type == "invoice" else "Packing Slip",
+        title="Invoice",
         store=store,
         detail=detail,
         customer=customer,
         shipping=shipping,
         line_rows=line_rows,
         totals=totals,
-        document_type=document_type,
     )
     response = make_response(html)
     response.headers["Content-Type"] = "text/html; charset=utf-8"
-    response.headers["Content-Disposition"] = f'inline; filename="{document_type}-{order.order_number}.html"'
+    response.headers["Content-Disposition"] = f'inline; filename="invoice-{order.order_number}.html"'
     return response
 
 
 def _html(value):
     from html import escape
     return escape(str(value or ""))
+
+
+_CODE39 = {
+    "0": "nnnwwnwnn", "1": "wnnwnnnnw", "2": "nnwwnnnnw", "3": "wnwwnnnnn",
+    "4": "nnnwwnnnw", "5": "wnnwwnnnn", "6": "nnwwwnnnn", "7": "nnnwnnwnw",
+    "8": "wnnwnnwnn", "9": "nnwwnnwnn", "A": "wnnnnwnnw", "B": "nnwnnwnnw",
+    "C": "wnwnnwnnn", "D": "nnnnwwnnw", "E": "wnnnwwnnn", "F": "nnwnwwnnn",
+    "G": "nnnnnwwnw", "H": "wnnnnwwnn", "I": "nnwnnwwnn", "J": "nnnnwwwnn",
+    "K": "wnnnnnnww", "L": "nnwnnnnww", "M": "wnwnnnnwn", "N": "nnnnwnnww",
+    "O": "wnnnwnnwn", "P": "nnwnwnnwn", "Q": "nnnnnnwww", "R": "wnnnnnwwn",
+    "S": "nnwnnnwwn", "T": "nnnnwnwwn", "U": "wwnnnnnnw", "V": "nwwnnnnnw",
+    "W": "wwwnnnnnn", "X": "nwnnwnnnw", "Y": "wwnnwnnnn", "Z": "nwwnwnnnn",
+    "-": "nwnnnnwnw", ".": "wwnnnnwnn", " ": "nwwnnnwnn", "$": "nwnwnwnnn",
+    "/": "nwnwnnnwn", "+": "nwnnnwnwn", "%": "nnnwnwnwn", "*": "nwnnwnwnn",
+}
+
+
+def _code39_text(value):
+    encoded = str(value or "").upper()
+    encoded = "".join(character if character in _CODE39 and character != "*" else "-" for character in encoded)
+    return encoded or "0"
+
+
+def _code39_svg(value):
+    # Code 39 supports uppercase letters, digits, spaces and a small set of
+    # punctuation. Keep the printed text identical to the scannable payload.
+    encoded = _code39_text(value)
+    characters = "*" + encoded + "*"
+    module = 2
+    bar_height = 48
+    x = 12
+    bars = []
+    for character_index, character in enumerate(characters):
+        pattern = _CODE39[character]
+        for element_index, width in enumerate(pattern):
+            element_width = module * (3 if width == "w" else 1)
+            if element_index % 2 == 0:
+                bars.append(f'<rect x="{x}" y="0" width="{element_width}" height="{bar_height}"/>')
+            x += element_width
+        if character_index < len(characters) - 1:
+            x += module
+    return '<svg class="shipping-label-barcode" role="img" aria-label="Scannable Code 39 barcode" viewBox="0 0 {0} 56" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"><g fill="#111">{1}</g></svg>'.format(
+        x + 12, "".join(bars)
+    )

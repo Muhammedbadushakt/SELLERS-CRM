@@ -105,13 +105,17 @@
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
         <span>Orders</span>
       </a>
+      <a class="module-nav-item" href="{{ url_for('customer_notify') }}" data-nav="customer-notify">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8M8 14h5"/></svg>
+        <span>Customer Notify</span>
+      </a>
       <a class="module-nav-item" href="{{ url_for('sales') }}" data-nav="sales">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M15 9.5c0-1.1-1.3-2-3-2s-3 .9-3 2 1.3 2 3 2 3 .9 3 2-1.3 2-3 2-3-.9-3-2"/></svg>
         <span>Sales</span>
       </a>
-      <a class="module-nav-item" href="{{ url_for('tools') }}" data-nav="tools">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-2.5 2.5-2.5z"/></svg>
-        <span>Order Tools</span>
+      <a class="module-nav-item" href="{{ url_for('packing') }}" data-nav="packing">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="m3.5 7.5 8.5 4 8.5-4M12 12v9M8 5l9 4"/></svg>
+        <span>Packing</span>
       </a>
       <a class="module-nav-item" href="{{ url_for('shipping') }}" data-nav="shipping">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="7" width="15" height="10" rx="1.5"/><path d="M16 10h4l3 3v4h-7V10z"/><circle cx="5.5" cy="18.5" r="1.5"/><circle cx="18.5" cy="18.5" r="1.5"/></svg>
@@ -128,7 +132,7 @@
     </nav>
   </div>
 
-  <main class="container{% if title == 'Products & Inventory' %} wide inventory-shell{% elif title == 'Customers' %} wide customer-shell{% elif title in ('Orders', 'Shipping', 'Order Tools', 'Sales & Expenses', 'Settings', 'WhatsApp setup', 'Notifications', 'Dashboard') %} wide order-shell{% elif title in ('Home', 'Choose a plan') %} wide{% endif %}"{% if title in ('Products & Inventory', 'Customers', 'Orders', 'Shipping', 'Order Tools', 'Sales & Expenses', 'Settings', 'WhatsApp setup', 'Notifications') %} data-protected-page hidden{% endif %}>
+  <main class="container{% if title == 'Products & Inventory' %} wide inventory-shell{% elif title == 'Customers' %} wide customer-shell{% elif title in ('Orders', 'Customer Notify', 'Packing', 'Shipping', 'Order Tools', 'Sales & Expenses', 'Settings', 'WhatsApp setup', 'Notifications', 'Dashboard') %} wide order-shell{% elif title in ('Home', 'Choose a plan') %} wide{% endif %}"{% if title in ('Products & Inventory', 'Customers', 'Orders', 'Customer Notify', 'Packing', 'Shipping', 'Order Tools', 'Sales & Expenses', 'Settings', 'WhatsApp setup', 'Notifications') %} data-protected-page hidden{% endif %}>
     {% block content %}{% endblock %}
   </main>
 

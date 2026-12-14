@@ -76,7 +76,7 @@
       <div class="order-selection-actions">
         <label class="order-select-page"><input id="select-page-orders" type="checkbox"> Select this page</label>
         <span id="order-selection-count" class="hint">0 selected</span>
-        <button class="btn btn-small" id="bulk-send-update-btn" type="button" disabled>Send update to selected</button>
+        <a class="btn btn-small btn-ghost" href="{{ url_for('customer_notify') }}">Open Customer Notify</a>
       </div>
     </div>
     <div id="orders-table-shell" class="table-wrap">
@@ -95,11 +95,6 @@
     </div>
   </section>
 
-  <section class="orders-panel" aria-labelledby="ready-pack-title">
-    <div class="section-heading"><div><h2 id="ready-pack-title">Ready to pack</h2>
-      <p class="hint">Packing checks are saved to each order. Optional insert checks do not block packing.</p></div></div>
-    <div id="ready-pack-list" class="ready-pack-list"></div>
-  </section>
 </div>
 
 <dialog id="order-filter-dialog" class="order-dialog filter-dialog">
@@ -134,18 +129,34 @@
 <dialog id="order-create-dialog" class="order-dialog">
   <form id="order-create-form">
     <div class="dialog-heading">
-      <div><h2>Create order</h2><p class="hint">Choose a customer, products and delivery details.</p></div>
+      <div><h2>Create order</h2><p class="hint">Choose products, customer details and delivery options.</p></div>
       <button class="icon-button" type="button" data-close-order-dialog="order-create-dialog" aria-label="Close">×</button>
     </div>
     <div id="order-form-alert" class="alert" hidden></div>
     <ol class="order-steps" aria-label="Order form steps">
-      <li class="step-active" data-step-label="1">Customer</li>
-      <li data-step-label="2">Products</li>
+      <li class="step-active" data-step-label="1">Products</li>
+      <li data-step-label="2">Customer</li>
       <li data-step-label="3">Shipping</li>
       <li data-step-label="4">Payment</li>
     </ol>
 
     <section class="order-form-step" data-order-step="1">
+      <div class="order-selected-products">
+        <h3>Selected products</h3>
+        <div id="draft-order-items" class="draft-order-items"></div>
+      </div>
+      <div class="order-product-toolbar">
+        <label class="field order-product-search-field"><span>Search inventory</span>
+          <input id="order-product-search" type="search" placeholder="Search product name, SKU or barcode" autocomplete="off" autofocus>
+        </label>
+        <button id="order-open-product-list" class="btn btn-ghost" type="button">Browse all products</button>
+      </div>
+      <p id="order-product-results-hint" class="hint">Scan or enter a SKU/barcode to add a product, or browse the catalog.</p>
+      <div id="order-product-search-results" class="order-product-search-results" aria-live="polite"></div>
+      <div class="dialog-actions"><button class="btn" type="button" data-next-order-step="2">Continue to customer</button></div>
+    </section>
+
+    <section class="order-form-step" data-order-step="2" hidden>
       <label class="field"><span>Find existing customer</span><input id="order-customer-search" type="search" placeholder="Search name, phone or email"></label>
       <div id="order-customer-results" class="customer-picker-results"></div>
       <label id="saved-address-field" class="field" hidden><span>Saved delivery address</span><select id="saved-address-select"><option value="">Enter a new address</option></select></label>
@@ -172,42 +183,7 @@
         <label class="order-save-address order-delivery-field"><input name="save_address" type="checkbox"> Save this delivery address</label>
         <p id="save-address-hint" class="hint order-form-wide order-delivery-field" hidden>Enter city and state to save this address. They remain optional for the order.</p>
       </div>
-      <div class="dialog-actions"><button class="btn" type="button" data-next-order-step="2">Continue to products</button></div>
-    </section>
-
-    <section class="order-form-step" data-order-step="2" hidden>
-      <div class="order-selected-products">
-        <h3>Selected products</h3>
-        <div id="draft-order-items" class="draft-order-items"></div>
-      </div>
-      <div class="order-product-toolbar">
-        <label class="field order-product-search-field"><span>Search inventory</span>
-          <input id="order-product-search" type="search" placeholder="Search product name, SKU or barcode" autocomplete="off">
-        </label>
-        <div class="order-product-toolbar-actions">
-          <button class="icon-btn order-product-tool-btn" id="order-product-search-btn" type="button" aria-label="Search products" title="Search">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7"/>
-              <path d="M20 20l-3.5-3.5"/>
-            </svg>
-          </button>
-          <button class="icon-btn order-product-tool-btn" id="order-product-focus-btn" type="button" aria-label="Focus search" title="Focus search">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
-              <circle cx="12" cy="12" r="3"/>
-            </svg>
-          </button>
-          <button class="icon-btn order-product-tool-btn" id="order-barcode-scan-btn" type="button" aria-label="Scan barcode" title="Scan barcode">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
-              <path d="M7 8v8M10 8v8M13 8v5M16 8v8"/>
-            </svg>
-          </button>
-        </div>
-      </div>
-      <p id="order-product-results-hint" class="hint">Showing recent products. Use search to find more.</p>
-      <div id="order-product-results" class="order-product-results"></div>
-      <div class="dialog-actions"><button class="btn btn-ghost" type="button" data-prev-order-step="1">Back</button><button class="btn" type="button" data-next-order-step="3">Continue to shipping</button></div>
+      <div class="dialog-actions"><button class="btn btn-ghost" type="button" data-prev-order-step="1">Back to products</button><button class="btn" type="button" data-next-order-step="3">Continue to shipping</button></div>
     </section>
 
     <section class="order-form-step" data-order-step="3" hidden>
@@ -217,6 +193,16 @@
           <h3>Courier service</h3>
           <div id="order-courier-options" class="order-courier-options" role="group" aria-label="Choose courier"></div>
           <p id="order-courier-setup" class="hint order-courier-setup" hidden></p>
+        </div>
+        <div class="order-shipping-section order-parcel-section">
+          <h3>Calculated parcel</h3>
+          <p id="order-parcel-calculation-hint" class="hint">Add products to calculate the total parcel weight and dimensions.</p>
+          <div class="order-form-grid">
+            <label class="field"><span>Total weight (kg) *</span><input id="order-shipping-weight" name="shipping_weight" type="number" min="0.001" max="500" step="0.001" placeholder="Calculated from products"></label>
+            <label class="field"><span>Length (cm)</span><input id="order-shipping-length" name="shipping_length" type="number" min="0.1" max="150" step="0.1" placeholder="Calculated from products"></label>
+            <label class="field"><span>Width (cm)</span><input id="order-shipping-width" name="shipping_width" type="number" min="0.1" max="150" step="0.1" placeholder="Calculated from products"></label>
+            <label class="field"><span>Height (cm)</span><input id="order-shipping-height" name="shipping_height" type="number" min="0.1" max="150" step="0.1" placeholder="Calculated from products"></label>
+          </div>
         </div>
         <div id="order-shipping-fields" class="order-shipping-fields" hidden>
           <div class="order-form-grid">
@@ -228,10 +214,6 @@
                 <option value="RP">Registered Parcel (RP)</option>
               </select>
             </label>
-            <label class="field"><span>Parcel weight (kg) *</span><input id="order-shipping-weight" name="shipping_weight" type="number" min="0.001" max="500" step="0.001" value="0.5"></label>
-            <label class="field"><span>Length (cm)</span><input id="order-shipping-length" name="shipping_length" type="number" min="0.1" max="150" step="0.1" value="20"></label>
-            <label class="field"><span>Width (cm)</span><input id="order-shipping-width" name="shipping_width" type="number" min="0.1" max="150" step="0.1" value="15"></label>
-            <label class="field"><span>Height (cm)</span><input id="order-shipping-height" name="shipping_height" type="number" min="0.1" max="150" step="0.1" value="10"></label>
             <label class="field"><span>Estimated delivery date</span><input id="order-shipping-eta" name="shipping_eta" type="date"></label>
             <label class="field"><span>Delivery charge (₹)</span><input id="order-shipping-charge-preview" name="shipping_charge_preview" type="number" min="0" step="0.01" value="0"></label>
           </div>
@@ -253,21 +235,12 @@
         </div>
       </div>
       <div class="dialog-actions">
-        <button class="btn btn-ghost" type="button" data-prev-order-step="2">Back</button>
+        <button class="btn btn-ghost" type="button" data-prev-order-step="2">Back to customer</button>
         <button class="btn" type="button" data-next-order-step="4">Continue to payment</button>
       </div>
     </section>
 
     <section class="order-form-step" data-order-step="4" hidden>
-      <div class="order-payment-toolbar">
-        <button class="order-detail-action-chip" id="order-send-update-toggle" type="button" aria-pressed="false" title="Send customer update after saving">
-          <span class="order-tool-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-          </span>
-          <span class="order-tool-label">Customer update</span>
-        </button>
-        <span id="order-send-update-hint" class="hint">Off · enable to open update after save</span>
-      </div>
       <div id="order-price-summary" class="order-price-summary"></div>
       <div class="order-form-grid">
         <label class="field"><span>Discount</span><input name="discount_amount" type="number" min="0" step="0.01" value="0"></label>
@@ -290,6 +263,24 @@
   </form>
 </dialog>
 
+<dialog id="order-product-catalog-dialog" class="order-dialog order-product-catalog-dialog">
+  <div class="dialog-heading">
+    <div><h2>Product catalog</h2><p class="hint">Scan a displayed product barcode to add it immediately.</p></div>
+    <button class="icon-button" type="button" data-close-order-dialog="order-product-catalog-dialog" aria-label="Close">×</button>
+  </div>
+  <label class="field order-catalog-scan-field"><span>Scan SKU / barcode to add</span><input id="order-catalog-scan" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scan a product label"></label>
+  <p id="order-catalog-hint" class="hint" aria-live="polite">Catalog products show their name and scannable SKU barcode.</p>
+  <div id="order-product-catalog" class="order-product-catalog"></div>
+</dialog>
+
+<dialog id="order-catalog-product-details" class="order-dialog order-catalog-product-details-dialog">
+  <div class="dialog-heading">
+    <div><h2 id="order-catalog-detail-title">Product details</h2><p class="hint" id="order-catalog-detail-subtitle"></p></div>
+    <button class="icon-button" type="button" data-close-order-dialog="order-catalog-product-details" aria-label="Close">×</button>
+  </div>
+  <div id="order-catalog-detail-content"></div>
+</dialog>
+
 <dialog id="order-detail-dialog" class="order-dialog order-detail-dialog">
   <div class="dialog-heading">
     <div><h2 id="order-detail-title">Order</h2><p class="hint" id="order-detail-subtitle"></p></div>
@@ -299,41 +290,5 @@
   <div id="order-detail-content"></div>
 </dialog>
 
-<dialog id="order-barcode-dialog" class="order-dialog">
-  <form id="order-barcode-form">
-    <div class="dialog-heading">
-      <div><h2>Scan barcode</h2><p class="hint">Focus the field, then scan or type a barcode to add the product.</p></div>
-      <button class="icon-button" type="button" data-close-order-dialog="order-barcode-dialog" aria-label="Close">×</button>
-    </div>
-    <div id="order-barcode-alert" class="alert" hidden></div>
-    <label class="field"><span>Barcode</span>
-      <input id="order-barcode-input" name="barcode" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-    </label>
-    <div class="dialog-actions">
-      <button class="btn btn-ghost" type="button" data-close-order-dialog="order-barcode-dialog">Close</button>
-      <button class="btn" type="submit">Add product</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="customer-update-dialog" class="order-dialog">
-  <form id="customer-update-form">
-    <div class="dialog-heading"><div><h2 id="customer-update-title">Send Customer Update</h2><p class="hint" id="customer-update-subtitle">One confirmation sends through all selected channels.</p></div>
-      <button class="icon-button" type="button" data-close-order-dialog="customer-update-dialog" aria-label="Close">×</button></div>
-    <div id="customer-update-alert" class="alert" hidden></div>
-    <p id="update-destinations" class="hint"></p>
-    <label class="field" id="customer-update-message-field"><span id="customer-update-message-label">Message preview</span><textarea name="message" rows="8" maxlength="5000" required></textarea></label>
-    <label class="bulk-personalise-option" id="bulk-personalise-option" hidden>
-      <input name="personalise" type="checkbox" checked>
-      Send a personalised status message for each selected order
-    </label>
-    <div class="update-channel-options">
-      <label><input name="channels" type="checkbox" value="whatsapp" disabled> WhatsApp <span id="whatsapp-channel-state" class="hint"></span></label>
-      <a href="{{ url_for('whatsapp') }}" class="text-button">Set up WhatsApp</a>
-      <label><input name="channels" type="checkbox" value="email" disabled> Email <span id="email-channel-state" class="hint"></span></label>
-    </div>
-    <div class="dialog-actions"><button class="btn btn-ghost" type="button" data-close-order-dialog="customer-update-dialog">Cancel</button><button class="btn" type="submit" id="customer-update-submit">Confirm &amp; send</button></div>
-  </form>
-</dialog>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='js/pincode-directory.js') }}"></script><script src="{{ url_for('static', filename='js/pages/orders.js') }}"></script>{% endblock %}

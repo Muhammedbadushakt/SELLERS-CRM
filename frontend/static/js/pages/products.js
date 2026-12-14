@@ -6,6 +6,7 @@
   var productForm = App.$("#product-form");
   var products = [];
   var productCache = {};
+  var measurementTemplates = loadMeasurementTemplates();
   var selectedProductIds = {};
   var categories = [];
   var currentPage = 1;
@@ -124,6 +125,75 @@
     });
   }
 
+  function loadMeasurementTemplates() {
+    try {
+      var saved = JSON.parse(localStorage.getItem("product_measurement_templates") || "[]");
+      return Array.isArray(saved) ? saved.filter(function (item) {
+        return item && typeof item.name === "string" && item.measurements;
+      }) : [];
+    } catch (error) { return []; }
+  }
+
+  function renderMeasurementTemplates() {
+    var select = App.$("#product-measurement-template");
+    select.innerHTML = "";
+    var custom = element("option", "", "Custom");
+    custom.value = "custom";
+    select.appendChild(custom);
+    measurementTemplates.forEach(function (template, index) {
+      var option = element("option", "", template.name);
+      option.value = "template:" + index;
+      select.appendChild(option);
+    });
+  }
+
+  function selectMatchingMeasurementTemplate() {
+    var values = ["weight", "length", "width", "height"].map(function (key) {
+      return String(productForm.elements["shipping_" + key].value || "");
+    });
+    var match = measurementTemplates.findIndex(function (template) {
+      return ["weight", "length", "width", "height"].every(function (key, index) {
+        return String(template.measurements["shipping_" + key] || "") === values[index];
+      });
+    });
+    var select = App.$("#product-measurement-template");
+    select.value = match >= 0 ? "template:" + match : "custom";
+    syncMeasurementTemplateVisibility();
+  }
+
+  function syncMeasurementTemplateVisibility() {
+    var isCustom = App.$("#product-measurement-template").value === "custom";
+    App.$("#product-measurement-inputs").hidden = !isCustom;
+    App.$("#save-measurement-template-btn").hidden = !isCustom;
+  }
+
+  function saveMeasurementTemplate() {
+    var name = window.prompt("Name this measurement template:");
+    if (!name || !name.trim()) return;
+    var measurements = {};
+    var dimensions = ["weight", "length", "width", "height"];
+    for (var i = 0; i < dimensions.length; i += 1) {
+      var value = productForm.elements["shipping_" + dimensions[i]].value;
+      if (!value || Number(value) <= 0) {
+        App.showAlert(App.$("#product-form-alert"), "error", "Enter all four package measurements before saving a template.");
+        return;
+      }
+      measurements["shipping_" + dimensions[i]] = value;
+    }
+    measurementTemplates = measurementTemplates.filter(function (template) {
+      return template.name.toLowerCase() !== name.trim().toLowerCase();
+    });
+    measurementTemplates.push({ name: name.trim(), measurements: measurements });
+    try { localStorage.setItem("product_measurement_templates", JSON.stringify(measurementTemplates)); }
+    catch (error) {
+      App.showAlert(App.$("#product-form-alert"), "error", "Could not save this template in browser storage.");
+      return;
+    }
+    renderMeasurementTemplates();
+    App.$("#product-measurement-template").value = "template:" + (measurementTemplates.length - 1);
+    syncMeasurementTemplateVisibility();
+  }
+
   async function loadCategories() {
     var result = await App.request("/product/categories", { auth: true });
     if (!result.ok) {
@@ -149,6 +219,7 @@
     App.$("#bulk-selection-count").textContent = count + " selected" +
       (count > 100 ? " · select at most 100" : "");
     App.$("#bulk-edit-open-btn").disabled = count === 0 || count > 100;
+    App.$("#bulk-delete-products-btn").disabled = count === 0 || count > 100;
     App.$("#clear-product-selection-btn").hidden = count === 0;
     var selectedOnPage = products.filter(function (product) { return selectedProductIds[product.id]; }).length;
     var selectPage = App.$("#select-visible-products");
@@ -183,6 +254,52 @@
     image.loading = "lazy";
     image.onerror = function () { image.remove(); };
     return image;
+  }
+
+  var code39 = {
+    "0":"nnnwwnwnn","1":"wnnwnnnnw","2":"nnwwnnnnw","3":"wnwwnnnnn","4":"nnnwwnnnw","5":"wnnwwnnnn","6":"nnwwwnnnn","7":"nnnwnnwnw","8":"wnnwnnwnn","9":"nnwwnnwnn",
+    A:"wnnnnwnnw",B:"nnwnnwnnw",C:"wnwnnwnnn",D:"nnnnwwnnw",E:"wnnnwwnnn",F:"nnwnwwnnn",G:"nnnnnwwnw",H:"wnnnnwwnn",I:"nnwnnwwnn",J:"nnnnwwwnn",
+    K:"wnnnnnnww",L:"nnwnnnnww",M:"wnwnnnnwn",N:"nnnnwnnww",O:"wnnnwnnwn",P:"nnwnwnnwn",Q:"nnnnnnwww",R:"wnnnnnwwn",S:"nnwnnnwwn",T:"nnnnwnwwn",
+    U:"wwnnnnnnw",V:"nwwnnnnnw",W:"wwwnnnnnn",X:"nwnnwnnnw",Y:"wwnnwnnnn",Z:"nwwnwnnnn","-":"nwnnnnwnw",".":"wwnnnnwnn"," ":"nwwnnnwnn","$":"nwnwnwnnn","/":"nwnwnnnwn","+":"nwnnnwnwn","%":"nnnwnwnwn","*":"nwnnwnwnn"
+  };
+
+  function barcodeSvg(value) {
+    var encoded = String(value || "0").toUpperCase().replace(/[^0-9A-Z. $/+%-]/g, "-");
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    var x = 8, module = 2, height = 48, bars = [];
+    ("*" + encoded + "*").split("").forEach(function (character, characterIndex, chars) {
+      code39[character].split("").forEach(function (width, elementIndex) {
+        var barWidth = module * (width === "w" ? 3 : 1);
+        if (elementIndex % 2 === 0) bars.push('<rect x="' + x + '" y="0" width="' + barWidth + '" height="' + height + '"/>');
+        x += barWidth;
+      });
+      if (characterIndex < chars.length - 1) x += module;
+    });
+    svg.setAttribute("viewBox", "0 0 " + (x + 8) + " 52");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Scannable Code 39 barcode " + encoded);
+    svg.classList.add("product-barcode-svg");
+    svg.innerHTML = '<rect width="100%" height="100%" fill="white"/><g fill="#111">' + bars.join("") + "</g>";
+    return svg;
+  }
+
+  function appendProductBarcode(parent, value, small) {
+    var wrap = element("div", small ? "product-barcode product-barcode-small" : "product-barcode");
+    wrap.appendChild(barcodeSvg(value));
+    wrap.appendChild(element("code", "", text(value)));
+    parent.appendChild(wrap);
+  }
+
+  function printBarcode(name, barcode, sku) {
+    var popup = window.open("", "_blank", "width=600,height=400");
+    if (!popup) { showMessage("error", "Allow pop-ups to print this barcode."); return; }
+    var svg = barcodeSvg(barcode);
+    popup.document.open();
+    popup.document.write("<!doctype html><html><head><title>Product barcode</title><style>body{font:16px Arial;text-align:center;padding:28px}.product-barcode-svg{display:block;width:100%;height:150px}button{padding:8px 18px}@media print{button{display:none}}</style></head><body><h2></h2><div class='barcode'></div><p></p><button onclick='window.print()'>Print barcode</button></body></html>");
+    popup.document.close();
+    popup.document.querySelector("h2").textContent = name;
+    popup.document.querySelector(".barcode").appendChild(svg);
+    popup.document.querySelector("p").textContent = "Barcode " + barcode + " · SKU " + (sku || "—");
   }
 
   function statusBadge(status) {
@@ -227,6 +344,16 @@
     ]);
   }
 
+  function deleteIcon() {
+    return iconSvg([
+      "M3 6h18",
+      "M8 6V4h8v2",
+      "M19 6l-1 14H6L5 6",
+      "M10 11v5",
+      "M14 11v5",
+    ]);
+  }
+
   function iconButton(label, iconNode, className, onClick) {
     var button = element("button", className || "table-icon-btn");
     button.type = "button";
@@ -238,11 +365,48 @@
   }
 
   function actionButton(label, action, product, className) {
-    var icon = action === "details" ? viewIcon() : editIcon();
+    var icon = action === "details" ? viewIcon() : (action === "delete" ? deleteIcon() : editIcon());
     return iconButton(label, icon, className || "table-icon-btn", function () {
       if (action === "details") loadDetails(product.id);
       else if (action === "edit") openEdit(product);
+      else if (action === "delete") deleteProduct(product);
     });
+  }
+
+  async function deleteProduct(product) {
+    if (!window.confirm('Delete "' + product.name + '"? It will be removed from the active product list.')) return;
+    var result = await App.request("/product/" + product.id, { auth: true, method: "DELETE" });
+    if (!result.ok) {
+      showMessage("error", errorMessage(result));
+      return;
+    }
+    delete selectedProductIds[product.id];
+    showMessage("ok", "Product deleted.");
+    await loadProducts();
+  }
+
+  async function deleteSelectedProducts() {
+    var ids = Object.keys(selectedProductIds).map(Number);
+    if (!ids.length || ids.length > 100) {
+      showMessage("error", ids.length ? "Select no more than 100 products." : "Select products to delete.");
+      return;
+    }
+    var confirmation = "Delete " + ids.length + " selected product" + (ids.length === 1 ? "" : "s") +
+      "? They will be removed from the active product list.";
+    if (!window.confirm(confirmation)) return;
+    var button = App.$("#bulk-delete-products-btn");
+    button.disabled = true;
+    var result = await App.request("/product/bulk-delete", {
+      auth: true, method: "POST", body: { product_ids: ids },
+    });
+    if (!result.ok) {
+      showMessage("error", errorMessage(result));
+      renderSelectionControls();
+      return;
+    }
+    selectedProductIds = {};
+    showMessage("ok", result.data.message || "Selected products deleted.");
+    await loadProducts();
   }
 
   function editableCell(valueText, editLabel, onEdit) {
@@ -259,7 +423,7 @@
     checkbox.type = "checkbox";
     checkbox.className = "product-select-input";
     checkbox.checked = Boolean(selectedProductIds[product.id]);
-    checkbox.setAttribute("aria-label", "Select " + product.name + " for bulk edit");
+    checkbox.setAttribute("aria-label", "Select " + product.name + " for bulk actions");
     checkbox.addEventListener("change", function () {
       if (checkbox.checked) selectedProductIds[product.id] = true;
       else delete selectedProductIds[product.id];
@@ -284,6 +448,7 @@
       productWrap.appendChild(placeholder);
     }
     var title = element("div", "product-cell-copy");
+    appendProductBarcode(title, product.barcode, true);
     title.appendChild(element("strong", "product-cell-name", product.name));
     title.appendChild(element("span", "hint", "SKU " + text(product.sku)));
     productWrap.appendChild(title);
@@ -319,6 +484,7 @@
     var actions = element("div", "product-row-actions");
     actions.appendChild(actionButton("Edit", "edit", product, "table-icon-btn"));
     actions.appendChild(actionButton("View", "details", product, "table-icon-btn"));
+    actions.appendChild(actionButton("Delete " + product.name, "delete", product, "table-icon-btn product-delete-btn"));
     actionsCell.appendChild(actions);
     row.appendChild(actionsCell);
     return row;
@@ -346,6 +512,7 @@
     }
     card.appendChild(media);
 
+    appendProductBarcode(card, product.barcode, true);
     card.appendChild(element("h3", "product-card-name", product.name));
     card.appendChild(element("p", "hint", "SKU " + text(product.sku)));
     card.appendChild(element("span", "category-pill", product.category ? product.category.name : "Uncategorized"));
@@ -382,6 +549,7 @@
     var actions = element("div", "product-card-actions");
     actions.appendChild(actionButton("Edit", "edit", product, "table-icon-btn"));
     actions.appendChild(actionButton("View", "details", product, "table-icon-btn"));
+    actions.appendChild(actionButton("Delete " + product.name, "delete", product, "table-icon-btn product-delete-btn"));
     card.appendChild(actions);
     return card;
   }
@@ -547,7 +715,6 @@
       ["selling_price", "Price override", ""],
       ["cost_price", "Cost override", ""],
       ["sku", "SKU (optional)", ""],
-      ["barcode", "Barcode (optional)", ""],
     ].forEach(function (field) {
       var label = element("label", "field");
       label.appendChild(element("span", "", field[1]));
@@ -722,6 +889,9 @@
     }
     editingProduct = null;
     productForm.reset();
+    renderMeasurementTemplates();
+    App.$("#product-measurement-template").value = "custom";
+    syncMeasurementTemplateVisibility();
     productForm.elements.low_stock_alert.value = "5";
     App.$("#variation-rows").innerHTML = "";
     App.$("#variation-editor").open = false;
@@ -759,6 +929,7 @@
   function openEdit(product) {
     editingProduct = product;
     productForm.reset();
+    renderMeasurementTemplates();
     App.$("#variation-rows").innerHTML = "";
     App.$("#variation-editor").hidden = true;
     App.$("#initial-quantity-field").hidden = true;
@@ -768,12 +939,14 @@
     fillCategorySelect(App.$("#product-category"), false);
     [
       "name", "selling_price", "cost_price", "additional_costs", "product_type",
-      "sku", "barcode", "low_stock_alert", "supplier_name", "supplier_contact",
+      "shipping_weight", "shipping_length", "shipping_width", "shipping_height",
+      "sku", "low_stock_alert", "supplier_name", "supplier_contact",
       "image_url", "description", "keywords", "remarks",
     ].forEach(function (key) {
       productForm.elements[key].value = product[key] === null ? "" : (product[key] || "");
     });
     productForm.elements.category_id.value = product.category ? String(product.category.id) : "";
+    selectMatchingMeasurementTemplate();
     resetProductImageField();
     App.hideAlert(App.$("#product-form-alert"));
     openDialog("product-dialog");
@@ -789,7 +962,7 @@
           ? Number(input.value) : input.value.trim();
       });
       return { name: entry.name, value: entry.value, initial_quantity: entry.initial_quantity,
-        selling_price: entry.selling_price, cost_price: entry.cost_price, sku: entry.sku, barcode: entry.barcode };
+        selling_price: entry.selling_price, cost_price: entry.cost_price, sku: entry.sku };
     });
   }
 
@@ -803,6 +976,9 @@
     if (data.cost_price !== undefined) data.cost_price = Number(data.cost_price);
     if (data.additional_costs !== undefined) data.additional_costs = Number(data.additional_costs);
     if (data.low_stock_alert !== undefined) data.low_stock_alert = Number(data.low_stock_alert);
+    ["shipping_weight", "shipping_length", "shipping_width", "shipping_height"].forEach(function (key) {
+      data[key] = data[key] === "" || data[key] === undefined ? null : Number(data[key]);
+    });
     if (!editingProduct) {
       data.initial_quantity = Number(productForm.elements.initial_quantity.value);
       var variations = variationPayload();
@@ -821,6 +997,7 @@
     closeDialog("product-dialog");
     showMessage("ok", editingProduct ? "Product updated." : "Product added.");
     currentPage = 1;
+    await loadCategories();
     await loadProducts();
   });
 
@@ -853,6 +1030,14 @@
       image.src = imageSrc; image.alt = product.name;
       content.appendChild(image);
     }
+    var barcodeSection = element("section", "detail-group product-detail-barcode");
+    barcodeSection.appendChild(element("h3", "", "Printable barcode"));
+    appendProductBarcode(barcodeSection, product.barcode, false);
+    var printButton = element("button", "btn btn-ghost", "Print barcode");
+    printButton.type = "button";
+    printButton.addEventListener("click", function () { printBarcode(product.name, product.barcode, product.sku); });
+    barcodeSection.appendChild(printButton);
+    content.appendChild(barcodeSection);
     content.appendChild(createDetailGroup("Product information", [
       ["Category", product.category && product.category.name],
       ["Product type", product.product_type],
@@ -861,6 +1046,12 @@
       ["Supplier", product.supplier_name],
       ["Keywords", product.keywords],
       ["Added", product.created_at && new Date(product.created_at).toLocaleString()],
+    ]));
+    content.appendChild(createDetailGroup("Package measurements", [
+      ["Weight", product.shipping_weight ? product.shipping_weight + " kg" : "Not set"],
+      ["Length", product.shipping_length ? product.shipping_length + " cm" : "Not set"],
+      ["Width", product.shipping_width ? product.shipping_width + " cm" : "Not set"],
+      ["Height", product.shipping_height ? product.shipping_height + " cm" : "Not set"],
     ]));
     content.appendChild(createDetailGroup("Pricing", [
       ["Selling price", product.currency + " " + product.selling_price],
@@ -1343,6 +1534,23 @@
 
   function bindEvents() {
     App.$("#add-product-btn").addEventListener("click", openNewProduct);
+    App.$("#product-measurement-template").addEventListener("change", function (event) {
+      if (event.target.value === "custom") {
+        ["weight", "length", "width", "height"].forEach(function (key) {
+          productForm.elements["shipping_" + key].value = "";
+        });
+        syncMeasurementTemplateVisibility();
+        return;
+      }
+      var index = Number(event.target.value.split(":")[1]);
+      var template = measurementTemplates[index];
+      if (!template) return;
+      ["weight", "length", "width", "height"].forEach(function (key) {
+        productForm.elements["shipping_" + key].value = template.measurements["shipping_" + key] || "";
+      });
+      syncMeasurementTemplateVisibility();
+    });
+    App.$("#save-measurement-template-btn").addEventListener("click", saveMeasurementTemplate);
     App.$("#product-image-upload-btn").addEventListener("click", function () {
       App.$("#product-image-file").click();
     });
@@ -1398,8 +1606,31 @@
       selectLibraryImage(option.getAttribute("data-image-url") || "");
     });
     App.$("#import-open-btn").addEventListener("click", openImportDialog);
+    App.$("#export-products-btn").addEventListener("click", function (event) {
+      event.stopPropagation();
+      var menu = App.$("#export-products-menu");
+      menu.hidden = !menu.hidden;
+      App.$("#export-products-btn").setAttribute("aria-expanded", String(!menu.hidden));
+    });
     App.$("#export-products-csv").addEventListener("click", function () {
       downloadFile("/product/export?format=csv");
+    });
+    App.$("#export-products-xlsx").addEventListener("click", function () {
+      downloadFile("/product/export?format=xlsx");
+    });
+    App.$("#download-product-barcodes").addEventListener("click", function () {
+      downloadFile("/product/barcodes/download");
+    });
+    App.$("#export-products-menu").addEventListener("click", function () {
+      App.$("#export-products-menu").hidden = true;
+      App.$("#export-products-btn").setAttribute("aria-expanded", "false");
+    });
+    document.addEventListener("click", function (event) {
+      var menu = App.$("#export-products-menu");
+      if (menu && !menu.hidden && !menu.contains(event.target) && !App.$("#export-products-btn").contains(event.target)) {
+        menu.hidden = true;
+        App.$("#export-products-btn").setAttribute("aria-expanded", "false");
+      }
     });
     App.$("#filter-open-btn").addEventListener("click", function () {
       openDialog("filter-dialog");
@@ -1505,6 +1736,7 @@
       openDialog("bulk-edit-dialog");
     });
     App.$("#bulk-edit-form").addEventListener("submit", submitBulkEdit);
+    App.$("#bulk-delete-products-btn").addEventListener("click", deleteSelectedProducts);
     App.$("#clear-filter-btn").addEventListener("click", resetFilters);
     App.$("#previous-page-btn").addEventListener("click", function () {
       if (currentPage > 1) { currentPage -= 1; loadProducts(); }

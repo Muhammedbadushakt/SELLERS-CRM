@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
 from app.models import (
+    CustomerCommunication,
     Category,
     Customer,
     Order,
@@ -764,6 +765,14 @@ def process_queued_messages(limit=50):
     db.session.commit()
     for row in outbound:
         _send_queued_message(row)
+        communication = CustomerCommunication.query.filter_by(
+            provider_message_id=f"queued:{row.id}",
+        ).first()
+        if communication:
+            communication.sending_status = "sent" if row.processing_status == "sent" else "failed"
+            communication.delivery_status = "unknown" if row.processing_status == "sent" else "failed"
+            communication.provider_message_id = row.provider_message_id
+            communication.failure_reason = row.error_message
         row.processing_started_at = None
         db.session.commit()
     return processed

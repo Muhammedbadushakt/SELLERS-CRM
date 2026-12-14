@@ -1,5 +1,6 @@
 """Seller-scoped product, inventory, and reporting API."""
 import csv
+from html import escape
 import io
 import os
 import secrets
@@ -106,6 +107,27 @@ def _money(value, field, required=False):
     return amount.quantize(Decimal("0.01"))
 
 
+def _measurement(value, field, places, maximum):
+    if value is None or value == "":
+        return None
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValueError(f"{field} must be a valid number") from None
+    if not amount.is_finite() or amount <= 0 or amount > Decimal(str(maximum)):
+        raise ValueError(f"{field} must be greater than 0 and no more than {maximum}")
+    return amount.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+
+
+def _shipping_measurements(data, prefix="shipping_"):
+    return {
+        f"{prefix}weight": _measurement(data.get(f"{prefix}weight"), f"{prefix}weight", 3, 500),
+        f"{prefix}length": _measurement(data.get(f"{prefix}length"), f"{prefix}length", 2, 150),
+        f"{prefix}width": _measurement(data.get(f"{prefix}width"), f"{prefix}width", 2, 150),
+        f"{prefix}height": _measurement(data.get(f"{prefix}height"), f"{prefix}height", 2, 150),
+    }
+
+
 def _text(data, key, max_length, required=False):
     value = data.get(key)
     if value is None:
@@ -140,21 +162,56 @@ def _sku_exists(store_id, sku, exclude_product_id=None):
     ).first() is not None
 
 
-def _generate_barcode(store_id):
-    for _ in range(10):
-        digits = f"{secrets.randbelow(10**12):012d}"
-        checksum = (10 - sum(
-            int(digit) * (3 if index % 2 else 1)
-            for index, digit in enumerate(digits)
-        ) % 10) % 10
-        barcode = digits + str(checksum)
-        if not Product.query.filter_by(store_id=store_id, barcode=barcode).first() and not (
-            ProductVariation.query.join(Product)
-            .filter(Product.store_id == store_id, ProductVariation.barcode == barcode)
-            .first()
-        ):
-            return barcode
-    raise RuntimeError("Unable to generate a unique barcode")
+_PRODUCT_CODE39 = {
+    "0": "nnnwwnwnn", "1": "wnnwnnnnw", "2": "nnwwnnnnw", "3": "wnwwnnnnn",
+    "4": "nnnwwnnnw", "5": "wnnwwnnnn", "6": "nnwwwnnnn", "7": "nnnwnnwnw",
+    "8": "wnnwnnwnn", "9": "nnwwnnwnn", "A": "wnnnnwnnw", "B": "nnwnnwnnw",
+    "C": "wnwnnwnnn", "D": "nnnnwwnnw", "E": "wnnnwwnnn", "F": "nnwnwwnnn",
+    "G": "nnnnnwwnw", "H": "wnnnnwwnn", "I": "nnwnnwwnn", "J": "nnnnwwwnn",
+    "K": "wnnnnnnww", "L": "nnwnnnnww", "M": "wnwnnnnwn", "N": "nnnnwnnww",
+    "O": "wnnnwnnwn", "P": "nnwnwnnwn", "Q": "nnnnnnwww", "R": "wnnnnnwwn",
+    "S": "nnwnnnwwn", "T": "nnnnwnwwn", "U": "wwnnnnnnw", "V": "nwwnnnnnw",
+    "W": "wwwnnnnnn", "X": "nwnnwnnnw", "Y": "wwnnwnnnn", "Z": "nwwnwnnnn",
+    "-": "nwnnnnwnw", ".": "wwnnnnwnn", " ": "nwwnnnwnn", "$": "nwnwnwnnn",
+    "/": "nwnwnnnwn", "+": "nwnnnwnwn", "%": "nnnwnwnwn", "*": "nwnnwnwnn",
+}
+
+
+def _require_code39_sku(value):
+    if not value or any(character.upper() not in _PRODUCT_CODE39 or character == "*" for character in value):
+        raise ValueError("SKU barcodes support letters, numbers, spaces, and - . $ / + % only")
+    return value
+
+
+def _product_barcode_svg(value):
+    encoded = "".join(ch if ch in _PRODUCT_CODE39 and ch != "*" else "-" for ch in str(value or "0").upper()) or "0"
+    x, bars, module, height = 8, [], 2, 48
+    for index, character in enumerate("*" + encoded + "*"):
+        for element_index, width in enumerate(_PRODUCT_CODE39[character]):
+            bar_width = module * (3 if width == "w" else 1)
+            if element_index % 2 == 0:
+                bars.append(f'<rect x="{x}" y="0" width="{bar_width}" height="{height}"/>')
+            x += bar_width
+        if index < len(encoded) + 1:
+            x += module
+    return f'<svg class="product-barcode-svg" role="img" aria-label="Scannable Code 39 barcode {escape(encoded)}" viewBox="0 0 {x + 8} 52" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><g fill="#111">{"".join(bars)}</g></svg>'
+
+
+def _backfill_product_barcodes(store_id, products=None):
+    products = products if products is not None else Product.query.options(
+        selectinload(Product.variations)
+    ).filter_by(store_id=store_id, is_active=True).all()
+    changed = False
+    for product in products:
+        if product.barcode != product.sku:
+            product.barcode = product.sku
+            changed = True
+        for variation in product.variations:
+            if variation.is_active and variation.barcode != variation.sku:
+                variation.barcode = variation.sku
+                changed = True
+    if changed:
+        db.session.commit()
 
 
 def _category_for_store(store_id, category_id):
@@ -225,12 +282,19 @@ def _product_json(product, last_sale=None, units_sold=0):
         "id": product.id,
         "name": product.name,
         "sku": product.sku,
-        "barcode": product.barcode,
+        "barcode": product.sku,
         "description": product.description,
         "image_url": product.image_url,
         "product_type": product.product_type,
+        "shipping_weight": str(product.shipping_weight) if product.shipping_weight is not None else None,
+        "shipping_length": str(product.shipping_length) if product.shipping_length is not None else None,
+        "shipping_width": str(product.shipping_width) if product.shipping_width is not None else None,
+        "shipping_height": str(product.shipping_height) if product.shipping_height is not None else None,
         "category": (
-            {"id": product.category.id, "name": product.category.name}
+            {
+                "id": product.category.id,
+                "name": product.category.name,
+            }
             if product.category else None
         ),
         "selling_price": str(product.selling_price),
@@ -262,7 +326,7 @@ def _variation_json(variation):
         "name": variation.name,
         "value": variation.value,
         "sku": variation.sku,
-        "barcode": variation.barcode,
+        "barcode": variation.sku,
         "selling_price": (
             str(variation.selling_price) if variation.selling_price is not None else None
         ),
@@ -471,7 +535,7 @@ def _validate_import(rows, store_id):
         category.name.casefold(): category
         for category in Category.query.filter_by(store_id=store_id, is_active=True).all()
     }
-    seen_skus, seen_barcodes = set(), set()
+    seen_skus = set()
     products = {}
     errors = []
     for row_number, row in enumerate(rows, start=2):
@@ -482,8 +546,12 @@ def _validate_import(rows, store_id):
         variation_name = _row_value(row, "Variation Name", "variation_name")
         variation_value = _row_value(row, "Variation Value", "variation_value")
         sku = _row_value(row, "Existing SKU", "SKU", "sku")
-        barcode = _row_value(row, "Barcode", "barcode")
         row_errors = []
+        if sku:
+            try:
+                _require_code39_sku(sku)
+            except ValueError as exc:
+                row_errors.append(str(exc))
         if not product_name:
             row_errors.append("Product name is required")
         if not category_name:
@@ -514,10 +582,7 @@ def _validate_import(rows, store_id):
                 )
             except ValueError as exc:
                 row_errors.append(str(exc))
-        for value, label, seen in (
-            (sku, "SKU", seen_skus),
-            (barcode, "Barcode", seen_barcodes),
-        ):
+        for value, label, seen in ((sku, "SKU", seen_skus),):
             if value:
                 if value.casefold() in seen:
                     row_errors.append(f"Duplicate {label} in uploaded file")
@@ -557,7 +622,6 @@ def _validate_import(rows, store_id):
             "selling_price": price,
             "quantity": quantity or 0,
             "sku": (sku or None) if not variation_name else None,
-            "barcode": (barcode or None) if not variation_name else None,
             "description": _row_value(row, "Description") or None,
             "cost_price": cost_price,
             "keywords": _row_value(row, "Keywords") or None,
@@ -571,7 +635,6 @@ def _validate_import(rows, store_id):
                 "value": variation_value,
                 "quantity": variation_quantity or 0,
                 "sku": sku or None,
-                "barcode": barcode or None,
                 "selling_price": variation_price,
                 "cost_price": variation_cost,
             })
@@ -604,21 +667,16 @@ def _create_product(store_id, data, create_initial_movements=True):
         raise ValueError("initial_quantity is required")
     initial_quantity = _integer(data.get(quantity_key, 0), "initial_quantity")
     category = _category_for_store(store_id, data.get("category_id"))
+    measurements = _shipping_measurements(data)
     if not category:
         raise ValueError("category_id is required")
     if variations_data and initial_quantity:
         raise ValueError("Set initial stock on variations instead of the parent product")
     sku = _text(data, "sku", 100) or _generate_sku(store_id)
-    barcode = _text(data, "barcode", 32) or _generate_barcode(store_id)
+    _require_code39_sku(sku)
+    barcode = sku
     if _sku_exists(store_id, sku):
         raise ValueError("SKU already exists in this store")
-    if Product.query.filter_by(store_id=store_id, barcode=barcode).first() or (
-        ProductVariation.query.join(Product).filter(
-            Product.store_id == store_id,
-            ProductVariation.barcode == barcode,
-        ).first()
-    ):
-        raise ValueError("Barcode already exists in this store")
     low_stock_alert = _integer(data.get("low_stock_alert", 5), "low_stock_alert")
     product = Product(
         store_id=store_id,
@@ -628,6 +686,7 @@ def _create_product(store_id, data, create_initial_movements=True):
         description=_text(data, "description", 10000),
         image_url=_text(data, "image_url", 500),
         product_type=_text(data, "product_type", 50),
+        **measurements,
         category_id=category.id if category else None,
         cost_price=cost_price,
         selling_price=selling_price,
@@ -653,16 +712,10 @@ def _create_product(store_id, data, create_initial_movements=True):
             if "initial_quantity" not in item and "stock_quantity" not in item:
                 raise ValueError("initial_quantity is required for every variation")
             variation_sku = _text(item, "sku", 100) or _generate_sku(store_id)
-            variation_barcode = _text(item, "barcode", 32) or _generate_barcode(store_id)
+            _require_code39_sku(variation_sku)
+            variation_barcode = variation_sku
             if _sku_exists(store_id, variation_sku):
                 raise ValueError(f"Variation SKU '{variation_sku}' already exists")
-            if Product.query.filter_by(store_id=store_id, barcode=variation_barcode).first() or (
-                ProductVariation.query.join(Product).filter(
-                    Product.store_id == store_id,
-                    ProductVariation.barcode == variation_barcode,
-                ).first()
-            ):
-                raise ValueError(f"Variation barcode '{variation_barcode}' already exists")
             quantity = _integer(item.get("initial_quantity", item.get("stock_quantity")),
                                 "variation initial_quantity")
             variation = ProductVariation(
@@ -734,6 +787,7 @@ def product_dashboard():
         dead_days = _integer(request.args.get("dead_stock_days", 90), "dead_stock_days", minimum=1, maximum=3650)
     except ValueError as exc:
         return _error(str(exc))
+    _backfill_product_barcodes(store.id)
     query = Product.query.options(
         selectinload(Product.variations),
         selectinload(Product.category),
@@ -852,7 +906,11 @@ def product_categories():
         store_id=store.id, is_active=True
     ).order_by(Category.name).all()
     return jsonify(categories=[
-        {"id": item.id, "name": item.name, "description": item.description}
+        {
+            "id": item.id,
+            "name": item.name,
+            "description": item.description,
+        }
         for item in categories
     ])
 
@@ -976,7 +1034,10 @@ def lookup_barcode(barcode):
         return _error("Store not found", 404)
     product = Product.query.options(
         selectinload(Product.variations), selectinload(Product.category)
-    ).filter_by(store_id=store.id, barcode=barcode, is_active=True).first()
+    ).filter(
+        Product.store_id == store.id, func.upper(Product.barcode) == barcode.upper(),
+        Product.is_active.is_(True),
+    ).first()
     variation = None
     if not product:
         variation = ProductVariation.query.join(Product).options(
@@ -985,7 +1046,7 @@ def lookup_barcode(barcode):
         ).filter(
             Product.store_id == store.id,
             Product.is_active.is_(True),
-            ProductVariation.barcode == barcode,
+            func.upper(ProductVariation.barcode) == barcode.upper(),
             ProductVariation.is_active.is_(True),
         ).first()
         product = variation.product if variation else None
@@ -1038,30 +1099,22 @@ def product_detail(product_id):
                 product.additional_costs = _money(data["additional_costs"], "additional_costs")
             if "low_stock_alert" in data:
                 product.low_stock_alert = _integer(data["low_stock_alert"], "low_stock_alert")
+            category = product.category
             if "category_id" in data:
                 category = _category_for_store(store.id, data["category_id"])
                 product.category_id = category.id if category else None
+            if any(key in data for key in ("shipping_weight", "shipping_length", "shipping_width", "shipping_height")):
+                for key, value in _shipping_measurements(data).items():
+                    setattr(product, key, value)
             if "sku" in data:
                 sku = _text(data, "sku", 100, required=True)
-                if sku != variation.sku and sku == product.sku:
-                    raise ValueError("SKU already exists in this store")
+                _require_code39_sku(sku)
                 if _sku_exists(store.id, sku, exclude_product_id=product.id):
                     raise ValueError("SKU already exists in this store")
                 product.sku = sku
-            if "barcode" in data:
-                barcode = _text(data, "barcode", 32, required=True)
-                duplicate = Product.query.filter(
-                    Product.store_id == store.id,
-                    Product.barcode == barcode,
-                    Product.id != product.id,
-                ).first()
-                variation_duplicate = ProductVariation.query.join(Product).filter(
-                    Product.store_id == store.id,
-                    ProductVariation.barcode == barcode,
-                ).first()
-                if duplicate or variation_duplicate:
-                    raise ValueError("Barcode already exists in this store")
-                product.barcode = barcode
+                product.barcode = sku
+            elif "barcode" in data:
+                raise ValueError("Barcode is generated from the product SKU")
             db.session.commit()
         except ValueError as exc:
             db.session.rollback()
@@ -1187,6 +1240,41 @@ def bulk_update_products():
     )
 
 
+@product_bp.route("/bulk-delete", methods=["POST"])
+@jwt_required()
+def bulk_delete_products():
+    store = _store_for_current_seller()
+    if not store:
+        return _error("Store not found", 404)
+    data = request.get_json(silent=True)
+    raw_ids = data.get("product_ids") if isinstance(data, dict) else None
+    if not isinstance(raw_ids, list) or not raw_ids:
+        return _error("Select at least one product")
+    if len(raw_ids) > 100:
+        return _error("Bulk delete supports at most 100 products at a time")
+    try:
+        product_ids = [_integer(value, "product_ids", minimum=1) for value in raw_ids]
+    except ValueError as exc:
+        return _error(str(exc))
+    if len(set(product_ids)) != len(product_ids):
+        return _error("Product selection contains duplicates")
+
+    products = Product.query.filter(
+        Product.store_id == store.id,
+        Product.is_active.is_(True),
+        Product.id.in_(product_ids),
+    ).order_by(Product.id).with_for_update().all()
+    if len(products) != len(product_ids):
+        db.session.rollback()
+        return _error("One or more selected products were not found in your store", 404)
+    for product in products:
+        product.is_active = False
+        for variation in product.variations:
+            variation.is_active = False
+    db.session.commit()
+    return jsonify(message=f"Deleted {len(products)} product(s)", deleted_count=len(products))
+
+
 @product_bp.route(
     "/<int:product_id>/variations",
     methods=["POST"],
@@ -1233,16 +1321,10 @@ def product_variations(product_id, variation_id=None):
             name = _text(data, "name", 100, required=True)
             value = _text(data, "value", 150, required=True)
             sku = _text(data, "sku", 100) or _generate_sku(store.id)
-            barcode = _text(data, "barcode", 32) or _generate_barcode(store.id)
+            _require_code39_sku(sku)
+            barcode = sku
             if _sku_exists(store.id, sku):
                 raise ValueError("SKU already exists in this store")
-            if Product.query.filter_by(store_id=store.id, barcode=barcode).first() or (
-                ProductVariation.query.join(Product).filter(
-                    Product.store_id == store.id,
-                    ProductVariation.barcode == barcode,
-                ).first()
-            ):
-                raise ValueError("Barcode already exists in this store")
             if "initial_quantity" not in data:
                 raise ValueError("initial_quantity is required")
             quantity = _integer(data["initial_quantity"], "initial_quantity")
@@ -1278,6 +1360,7 @@ def product_variations(product_id, variation_id=None):
                     setattr(variation, key, _text(data, key, maximum, required=True))
             if "sku" in data:
                 sku = _text(data, "sku", 100, required=True)
+                _require_code39_sku(sku)
                 if _sku_exists(store.id, sku, exclude_product_id=product.id):
                     raise ValueError("SKU already exists in this store")
                 if sku != variation.sku and ProductVariation.query.filter(
@@ -1287,17 +1370,9 @@ def product_variations(product_id, variation_id=None):
                 ).first():
                     raise ValueError("SKU already exists in this product")
                 variation.sku = sku
-            if "barcode" in data:
-                barcode = _text(data, "barcode", 32, required=True)
-                if Product.query.filter_by(store_id=store.id, barcode=barcode).first() or (
-                    ProductVariation.query.join(Product).filter(
-                        Product.store_id == store.id,
-                        ProductVariation.barcode == barcode,
-                        ProductVariation.id != variation.id,
-                    ).first()
-                ):
-                    raise ValueError("Barcode already exists in this store")
-                variation.barcode = barcode
+                variation.barcode = sku
+            elif "barcode" in data:
+                raise ValueError("Barcode is generated from the variation SKU")
             if "selling_price" in data:
                 variation.selling_price = _money(data["selling_price"], "selling_price")
             if "cost_price" in data:
@@ -1493,7 +1568,7 @@ def stock_report():
                 export_rows.append([
                     item.name,
                     stock_item.sku if is_variation else item.sku,
-                    stock_item.barcode if is_variation else item.barcode,
+                    stock_item.sku if is_variation else item.sku,
                     item.category.name if item.category else "",
                     f"{stock_item.name}: {stock_item.value}" if is_variation else "",
                     stock_item.stock_quantity,
@@ -1854,7 +1929,7 @@ def product_export():
                 item.name, item.category.name if item.category else "", item.selling_price,
                 item.cost_price, stock["physical"], stock["available"], stock["reserved"],
                 stock["damaged"], stock["missing"], stock["pending_inspection"], item.sku,
-                item.barcode, "", "", "", "", item.supplier_name, item.description,
+                item.sku, "", "", "", "", item.supplier_name, item.description,
                 item.keywords, item.remarks,
             ])
         for variation in variations:
@@ -1865,7 +1940,7 @@ def product_export():
                 variation.stock_quantity, _available(variation), variation.reserved_quantity,
                 variation.damaged_quantity, variation.missing_quantity,
                 variation.pending_inspection_quantity, item.sku, item.barcode,
-                variation.name, variation.value, variation.sku, variation.barcode,
+                variation.name, variation.value, variation.sku, variation.sku,
                 item.supplier_name, item.description, item.keywords, item.remarks,
             ])
     export_format = request.args.get("format", "csv").lower()
@@ -1886,3 +1961,40 @@ def product_export():
             headings, rows,
         )
     return _error("format must be csv or xlsx")
+
+
+@product_bp.route("/barcodes/download", methods=["GET"])
+@jwt_required()
+def product_barcodes_download():
+    store = _store_for_current_seller()
+    if not store:
+        return _error("Store not found", 404)
+    products = Product.query.options(
+        selectinload(Product.variations), selectinload(Product.category)
+    ).filter_by(store_id=store.id, is_active=True).order_by(Product.name, Product.id).all()
+    _backfill_product_barcodes(store.id, products)
+    groups = {}
+    for product in products:
+        category = product.category.name if product.category else "Uncategorized"
+        labels = groups.setdefault(category, [])
+        labels.append((product.name, "", product.sku, product.sku))
+        for variation in sorted((v for v in product.variations if v.is_active), key=lambda v: (v.name, v.value, v.id)):
+            labels.append((product.name, f"{variation.name}: {variation.value}", variation.sku, variation.sku))
+    cards = []
+    for category, labels in sorted(groups.items(), key=lambda item: item[0].casefold()):
+        cards.append(f'<h2 class="category">{escape(category)}</h2>')
+        for name, variation, sku, barcode in labels:
+            title = escape(name + (f" — {variation}" if variation else ""))
+            cards.append(
+                '<article class="label"><strong>' + title + '</strong>'
+                + (f'<span class="variation">{escape(variation)}</span>' if variation else '')
+                + _product_barcode_svg(barcode)
+                + f'<code>{escape(barcode)}</code><small>SKU {escape(sku or "—")}</small></article>'
+            )
+    html = '''<!doctype html><html><head><meta charset="utf-8"><title>Product barcodes</title>
+<style>body{font:14px Arial,sans-serif;color:#111;margin:24px}.toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.category{grid-column:1/-1;margin:18px 0 0;padding-bottom:6px;border-bottom:1px solid #aaa}.label{border:1px solid #aaa;border-radius:6px;padding:12px;min-height:125px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;break-inside:avoid}.label strong{font-size:13px;text-align:center}.variation{font-size:11px;color:#444}.product-barcode-svg{width:100%;height:62px}.label code{font-size:12px;letter-spacing:1px}.label small{font-size:10px;color:#444}button{padding:9px 16px;cursor:pointer}@media print{body{margin:8mm}.toolbar{display:none}.grid{grid-template-columns:repeat(3,1fr);gap:5mm}.category{break-after:avoid}.label{border-color:#777;border-radius:0;min-height:32mm;padding:4mm}.product-barcode-svg{height:18mm}}</style></head>
+<body><header class="toolbar"><div><h1>Product barcodes</h1><div>''' + escape(store.name or "Store") + f' · {len(products)} products</div></div><button onclick="window.print()">Print / Save as PDF</button></header><main class="grid">' + "".join(cards) + '</main></body></html>'
+    response = make_response(html)
+    response.headers["Content-Type"] = "text/html; charset=utf-8"
+    response.headers["Content-Disposition"] = 'attachment; filename="product-barcodes.html"'
+    return response

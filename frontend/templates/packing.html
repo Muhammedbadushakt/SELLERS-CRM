@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="shipping-page">
+  <header class="order-header"><div><p class="eyebrow">FULFILMENT</p><h1>Packing</h1><p class="sub">Scan or search orders ready to pack, verify package details, and confirm packing.</p></div>
+    <div class="order-actions"><a class="btn btn-ghost" href="{{ url_for('orders') }}">Back to orders</a><a class="btn btn-ghost" href="{{ url_for('shipping') }}">Go to shipping</a></div></header>
+  <div id="shipping-alert" class="alert" role="status" hidden></div>
+  <section id="shipping-store-notice" class="setup-notice" hidden><div><h2>Connect a store to continue</h2><p class="hint">Packing orders belong to your store.</p></div><a class="btn btn-small" href="{{ url_for('dashboard') }}">Go to dashboard</a></section>
+  <section class="shipping-provider-panel packing-station" aria-labelledby="packing-station-title">
+    <div class="section-heading"><div><h2 id="packing-station-title">Packing queue</h2><p class="hint">Search the ready-to-pack queue or scan an order barcode. Review the order, or enable direct packing to skip review.</p></div><button class="btn btn-ghost btn-small" id="packing-refresh-btn" type="button">Refresh queue</button></div>
+    <form id="packing-scan-form" class="packing-scan-form"><label class="field"><span>Search or scan any order detail / barcode</span><input id="packing-scan-input" name="barcode" autocomplete="off" placeholder="Order number, customer, phone, SKU, AWB? scan barcode and press Enter"></label><button class="btn" type="submit">Find order</button><label class="packing-skip-confirm"><input id="packing-skip-confirm" type="checkbox"> Skip review and mark scanned order packed</label></form>
+    <p id="packing-queue-count" class="hint">Loading orders ready to pack?</p><div id="packing-queue" class="packing-queue"></div>
+    <dialog id="packing-order-dialog" class="inventory-dialog packing-order-dialog" aria-labelledby="packing-order-title"><div class="dialog-heading"><div><p class="eyebrow">ORDER DETAILS</p><h2 id="packing-order-title"></h2><p id="packing-order-subtitle" class="hint"></p></div><button class="btn btn-ghost btn-small" id="packing-dialog-close" type="button">Close</button></div><div id="packing-order-details" class="packing-order-details"></div><div class="packing-dialog-actions"><button class="btn btn-ghost" id="packing-print-label" type="button">Print 4 ? 6 shipping label</button><button class="btn" id="packing-dialog-packed" type="button">Confirm packed</button></div></dialog>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/pages/packing.js') }}"></script>{% endblock %}
