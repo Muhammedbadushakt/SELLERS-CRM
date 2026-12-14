@@ -331,6 +331,85 @@
     });
   }
 
+  function renderSalesOrderDetails(order) {
+    var content = App.$("#sales-order-view-content");
+    content.replaceChildren();
+    var heading = element("div", "section-heading");
+    var title = element("div");
+    title.append(element("h3", "", order.order_number), element("p", "hint", [order.status, order.payment_status].filter(Boolean).map(function (value) { return value.replace(/_/g, " "); }).join(" · ")));
+    heading.appendChild(title);
+    content.appendChild(heading);
+    var info = element("div", "sales-order-view-grid");
+    [
+      ["Customer", order.customer && order.customer.name],
+      ["Phone", order.customer && order.customer.phone],
+      ["Email", order.customer && order.customer.email],
+      ["Delivery address", [order.shipping && order.shipping.address, order.shipping && order.shipping.city, order.shipping && order.shipping.state, order.shipping && order.shipping.pincode].filter(Boolean).join(", ")],
+      ["Payment method", order.payment_method],
+      ["Order total", money(order.total_amount)],
+      ["Paid", money(order.amount_paid)],
+      ["Amount due", money(order.amount_due)]
+    ].forEach(function (pair) {
+      var field = element("div", "sales-order-view-field");
+      field.append(element("span", "hint", pair[0]), element("strong", "", pair[1] || "—"));
+      info.appendChild(field);
+    });
+    content.appendChild(info);
+    var items = element("section", "sales-order-view-items");
+    items.appendChild(element("h4", "", "Products"));
+    (order.items || []).forEach(function (item) {
+      items.appendChild(element("p", "", item.product_name + " × " + item.quantity + " · " + money(item.line_total)));
+    });
+    if (!order.items || !order.items.length) items.appendChild(element("p", "hint", "No products recorded."));
+    content.appendChild(items);
+    App.$("#sales-orders-view-list").hidden = true;
+    App.$("#sales-order-view-details").hidden = false;
+  }
+
+  async function openSalesOrdersView() {
+    var dialog = App.$("#sales-orders-dialog");
+    var list = App.$("#sales-orders-view-list");
+    list.replaceChildren(element("p", "hint", "Loading orders…"));
+    list.hidden = false;
+    App.$("#sales-order-view-details").hidden = true;
+    App.hideAlert(App.$("#sales-orders-alert"));
+    dialog.showModal();
+    var result = await App.request("/order/?page=1&per_page=25", { auth: true });
+    if (!result.ok) {
+      list.replaceChildren();
+      App.showAlert(App.$("#sales-orders-alert"), "error", (result.data && result.data.error) || "Could not load orders.");
+      return;
+    }
+    var orders = result.data.orders || [];
+    list.replaceChildren();
+    if (!orders.length) {
+      list.appendChild(element("p", "hint", "No orders found."));
+      return;
+    }
+    orders.forEach(function (order) {
+      var row = element("article", "sales-order-view-row");
+      var copy = element("div", "sales-order-view-copy");
+      copy.append(element("strong", "", order.order_number), element("span", "hint", (order.customer && order.customer.name || "Customer") + " · " + String(order.status || "").replace(/_/g, " ")));
+      row.appendChild(copy);
+      row.appendChild(element("strong", "", money(order.total_amount)));
+      var view = element("button", "btn btn-small btn-ghost", "View details");
+      view.type = "button";
+      view.addEventListener("click", async function () {
+        view.disabled = true;
+        var detail = await App.request("/order/" + order.id, { auth: true });
+        view.disabled = false;
+        if (!detail.ok) {
+          App.showAlert(App.$("#sales-orders-alert"), "error", (detail.data && detail.data.error) || "Could not load order details.");
+          return;
+        }
+        App.hideAlert(App.$("#sales-orders-alert"));
+        renderSalesOrderDetails(detail.data.order);
+      });
+      row.appendChild(view);
+      list.appendChild(row);
+    });
+  }
+
   async function loadPaymentQueue() {
     var result = await App.request("/sales/payments", { auth: true });
     if (!result.ok) {
@@ -688,8 +767,16 @@
     App.$("#expense-dialog").addEventListener("click", function (event) {
       if (event.target === this) this.close();
     });
+    App.$("#sales-orders-dialog").addEventListener("click", function (event) {
+      if (event.target === this) this.close();
+    });
     App.$("#payment-queue-refresh").addEventListener("click", loadPaymentQueue);
     App.$("#save-payment-request-template").addEventListener("click", savePaymentTemplate);
+    App.$("#sales-view-orders").addEventListener("click", openSalesOrdersView);
+    App.$("#sales-order-view-back").addEventListener("click", function () {
+      App.$("#sales-order-view-details").hidden = true;
+      App.$("#sales-orders-view-list").hidden = false;
+    });
     App.$("#remove-payment-account-qr").addEventListener("click", function () {
       pendingPaymentQr = "";
       App.$("#payment-account-qr-file").value = "";

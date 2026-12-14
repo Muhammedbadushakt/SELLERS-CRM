@@ -1499,6 +1499,21 @@ dl.kv dd { margin: 0; word-break: break-word; }
 .payment-account-summary { display: grid; justify-items: start; gap: 8px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); }
 .payment-account-text { margin: 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .payment-account-qr { display: block; width: min(220px, 100%); max-height: 220px; object-fit: contain; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.sales-orders-dialog { width: min(760px, calc(100vw - 28px)); max-height: min(82vh, 820px); overflow: auto; }
+.sales-orders-view-list { display: grid; gap: 8px; }
+.sales-order-view-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
+.sales-order-view-copy { display: grid; gap: 3px; min-width: 0; }
+.sales-order-view-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sales-order-view-field { display: grid; gap: 4px; min-width: 0; padding: 10px; border-radius: 8px; background: var(--bg); }
+.sales-order-view-field strong { overflow-wrap: anywhere; }
+.sales-order-view-items { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border); }
+.sales-order-view-items h4 { margin: 0 0 10px; }
+.sales-order-view-items p { margin: 7px 0; }
+@media (max-width: 600px) {
+  .sales-order-view-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .sales-order-view-copy { grid-column: 1 / -1; }
+  .sales-order-view-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .signup-advanced { margin: 16px 0; padding: 12px; border: 1px solid var(--border); border-radius: 9px; color: var(--text); }
 .signup-advanced summary { cursor: pointer; font-weight: 650; }
 .signup-advanced[open] summary { margin-bottom: 10px; }
