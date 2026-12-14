@@ -65,20 +65,25 @@
         </div>
         <aside class="payment-collection-settings">
           <h3>Payment request message</h3>
-          <p class="hint">Personalize each message with fields in braces. Your payment instructions are added automatically; the QR image is attached to email requests.</p>
+          <p class="hint">Set a default request, then edit the message on any order before sending. Payment instructions are added automatically; the QR image is attached to email requests.</p>
           <label class="field"><span>Message template</span><textarea id="payment-request-template" rows="7" maxlength="2000"></textarea></label>
           <p class="hint">Fields: {customer_name}, {order_number}, {amount_due}, {store_name}, {payment_details}.</p>
-          <label class="field"><span>Send using</span></label>
-          <div class="payment-channel-options">
-            <label><input type="checkbox" id="payment-channel-email" checked> Email</label>
-            <label><input type="checkbox" id="payment-channel-whatsapp" checked> WhatsApp</label>
+          <div class="payment-account-editor">
+            <label class="field"><span>Your payment account / UPI instructions</span><textarea id="payment-account-details-input" rows="3" maxlength="4000" placeholder="UPI ID, account holder, bank, or payment instructions"></textarea></label>
+            <label class="field"><span>Your payment QR code</span><input id="payment-account-qr-file" type="file" accept="image/png,image/jpeg,image/webp"><small class="hint">PNG, JPEG, or WebP, up to 1 MB.</small></label>
+            <button class="btn btn-small btn-ghost" id="remove-payment-account-qr" type="button">Remove saved QR</button>
           </div>
-          <button class="btn btn-small" id="save-payment-request-template" type="button">Save message</button>
+          <div class="payment-request-actions">
+            <div class="payment-channel-options" aria-label="Payment request channels">
+              <label><input type="checkbox" id="payment-channel-email" checked> Email</label>
+              <label><input type="checkbox" id="payment-channel-whatsapp" checked> WhatsApp</label>
+            </div>
+            <button class="btn btn-small" id="save-payment-request-template" type="button">Save payment options</button>
+          </div>
           <div class="payment-account-summary">
-            <h3>Customer payment details</h3>
+            <h3>Customer preview</h3>
             <p id="payment-account-details-preview" class="payment-account-text">No payment account details saved.</p>
             <img id="payment-account-qr-preview" class="payment-account-qr" alt="Seller payment QR code" hidden>
-            <a class="text-button" href="{{ url_for('settings') }}#store">Set up account details or QR code</a>
           </div>
         </aside>
       </div>

@@ -1475,7 +1475,10 @@ dl.kv dd { margin: 0; word-break: break-word; }
 .payment-followup-summary strong { color: var(--text); font-size: 1.45rem; }
 .payment-followup-summary span { color: var(--muted); }
 .payment-followup-summary .payment-delivered-count { color: var(--danger); font-weight: 700; }
-.payment-followup-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, .8fr); align-items: start; gap: 18px; }
+.payment-followup-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 18px; }
+.payment-followup-layout > div { min-width: 0; }
+.payment-followup-layout > .payment-collection-settings { grid-row: 1; width: 100%; box-sizing: border-box; }
+.payment-followup-layout > div { grid-row: 2; }
 .payment-followup-orders { display: grid; gap: 10px; }
 .payment-followup-card { min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
 .payment-followup-card.is-delivered-unpaid { border-color: color-mix(in srgb, var(--danger) 48%, var(--border)); box-shadow: inset 3px 0 0 var(--danger); }
@@ -1483,9 +1486,14 @@ dl.kv dd { margin: 0; word-break: break-word; }
 .payment-followup-identity { display: grid; gap: 3px; min-width: 0; }
 .payment-followup-identity strong, .payment-followup-amount { color: var(--text); }
 .payment-followup-contact { margin: 8px 0; overflow-wrap: anywhere; }
-.payment-collection-settings { padding: 15px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
+.payment-custom-message-field { margin: 12px 0; }
+.payment-custom-message { width: 100%; min-height: 84px; box-sizing: border-box; resize: vertical; }
+.payment-collection-settings { min-width: 0; padding: 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
 .payment-collection-settings h3 { margin: 0 0 8px; }
-.payment-collection-settings textarea { width: 100%; resize: vertical; }
+.payment-collection-settings textarea { width: 100%; min-height: 120px; box-sizing: border-box; resize: vertical; }
+.payment-account-editor { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(220px, .8fr) auto; align-items: end; gap: 12px; margin-top: 16px; }
+.payment-account-editor .field { min-width: 0; margin: 0; }
+.payment-request-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
 .payment-channel-options { display: flex; flex-wrap: wrap; gap: 12px; margin: 4px 0 12px; }
 .payment-channel-options label { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
 .payment-account-summary { display: grid; justify-items: start; gap: 8px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); }
@@ -1498,6 +1506,7 @@ dl.kv dd { margin: 0; word-break: break-word; }
 .settings-payment-advanced { margin: 15px 0; }
 @media (max-width: 850px) {
   .payment-followup-layout { grid-template-columns: minmax(0, 1fr); }
+  .payment-account-editor { grid-template-columns: minmax(0, 1fr); }
 }
 .expense-actions { white-space: nowrap; }
 .expense-actions .text-button { padding: 3px 5px; }

@@ -10,6 +10,7 @@
   var paymentOrders = [];
   var paymentStoreName = "Our store";
   var paymentAccountDetails = "";
+  var pendingPaymentQr;
 
   function element(tag, className, value) {
     var node = document.createElement(tag);
@@ -309,13 +310,21 @@
       card.appendChild(heading);
       var contact = [order.email || "No email", order.phone || "No phone"].join(" · ");
       card.appendChild(element("p", "hint payment-followup-contact", contact));
+      var customMessageLabel = element("label", "field payment-custom-message-field");
+      customMessageLabel.appendChild(element("span", "", "Message for this customer (editable before sending)"));
+      var customMessage = element("textarea", "payment-custom-message");
+      customMessage.rows = 4;
+      customMessage.maxLength = 5000;
+      customMessage.value = renderPaymentMessage(order);
+      customMessageLabel.appendChild(customMessage);
+      card.appendChild(customMessageLabel);
       var footer = element("div", "payment-followup-footer");
       footer.appendChild(element("strong", "payment-followup-amount", money(order.amount_due) + " due"));
       var send = element("button", "btn btn-small", "Send payment request");
       send.type = "button";
       send.disabled = order.opted_out || (!order.email_available && !order.whatsapp_available);
       if (order.opted_out) send.title = "Customer has opted out of order messages";
-      send.addEventListener("click", function () { sendPaymentRequest(order, send); });
+      send.addEventListener("click", function () { sendPaymentRequest(order, send, customMessage.value); });
       footer.appendChild(send);
       card.appendChild(footer);
       container.appendChild(card);
@@ -338,6 +347,7 @@
     App.$("#payment-followup-count").textContent = result.data.count + " unpaid customer order" + (result.data.count === 1 ? "" : "s");
     App.$("#payment-delivered-count").textContent = result.data.delivered_unpaid_count + " delivered and unpaid";
     App.$("#payment-account-details-preview").textContent = paymentAccountDetails || "No payment account details saved.";
+    App.$("#payment-account-details-input").value = paymentAccountDetails;
     var qr = App.$("#payment-account-qr-preview");
     qr.src = result.data.payment_qr_image || "";
     qr.hidden = !result.data.payment_qr_image;
@@ -345,18 +355,50 @@
   }
 
   async function savePaymentTemplate() {
+    var qrImage = pendingPaymentQr;
+    var file = App.$("#payment-account-qr-file").files[0];
+    if (file) {
+      if (file.size > 1024 * 1024) {
+        App.showAlert(App.$("#sales-payments-alert"), "error", "Payment QR images must be no larger than 1 MB.");
+        return;
+      }
+      try {
+        qrImage = await new Promise(function (resolve, reject) {
+          var reader = new FileReader();
+          reader.onload = function () { resolve(reader.result); };
+          reader.onerror = function () { reject(new Error("Could not read the payment QR image.")); };
+          reader.readAsDataURL(file);
+        });
+      } catch (error) {
+        App.showAlert(App.$("#sales-payments-alert"), "error", error.message);
+        return;
+      }
+    }
+    var body = {
+      payment_request_message: App.$("#payment-request-template").value.trim(),
+      payment_account_details: App.$("#payment-account-details-input").value.trim()
+    };
+    if (qrImage !== undefined) body.payment_qr_image = qrImage;
     var response = await App.request("/sales/payments/settings", {
       method: "PATCH", auth: true,
-      body: { payment_request_message: App.$("#payment-request-template").value.trim() }
+      body: body
     });
     if (!response.ok) {
       App.showAlert(App.$("#sales-payments-alert"), "error", (response.data && response.data.error) || "Could not save the payment message.");
       return;
     }
-    App.showAlert(App.$("#sales-payments-alert"), "ok", "Payment request message saved.");
+    pendingPaymentQr = undefined;
+    App.$("#payment-account-qr-file").value = "";
+    paymentAccountDetails = body.payment_account_details;
+    App.$("#payment-account-details-preview").textContent = paymentAccountDetails || "No payment account details saved.";
+    if (qrImage !== undefined) {
+      App.$("#payment-account-qr-preview").src = qrImage || "";
+      App.$("#payment-account-qr-preview").hidden = !qrImage;
+    }
+    App.showAlert(App.$("#sales-payments-alert"), "ok", "Payment message and account options saved.");
   }
 
-  async function sendPaymentRequest(order, button) {
+  async function sendPaymentRequest(order, button, customMessage) {
     var channels = [];
     if (App.$("#payment-channel-email").checked && order.email_available) channels.push("email");
     if (App.$("#payment-channel-whatsapp").checked && order.whatsapp_available) channels.push("whatsapp");
@@ -368,7 +410,7 @@
     var requestKey = "payment-request:" + order.id + ":" + Date.now() + ":" + Math.random().toString(36).slice(2, 10);
     var result = await App.request("/sales/payments/" + order.id + "/request", {
       method: "POST", auth: true,
-      body: { message: renderPaymentMessage(order), channels: channels, idempotency_key: requestKey }
+      body: { message: customMessage.trim(), channels: channels, idempotency_key: requestKey }
     });
     button.disabled = false;
     if (!result.ok) {
@@ -648,6 +690,12 @@
     });
     App.$("#payment-queue-refresh").addEventListener("click", loadPaymentQueue);
     App.$("#save-payment-request-template").addEventListener("click", savePaymentTemplate);
+    App.$("#remove-payment-account-qr").addEventListener("click", function () {
+      pendingPaymentQr = "";
+      App.$("#payment-account-qr-file").value = "";
+      App.$("#payment-account-qr-preview").src = "";
+      App.$("#payment-account-qr-preview").hidden = true;
+    });
   }
 
   async function init() {
